@@ -838,6 +838,7 @@ const SEM_LABEL = {
 const APP_LABEL = { prev:'예방지도', boch:'보충지도', choo:'추가학습' };
 const APP_COLOR = { prev:'prev', boch:'boch', choo:'boch' };
 const STUDENT_TYPES = ['일반학생','학생선수','이주배경학생','학습지원 대상 학생'];
+const ISU_DEFAULT_RATE = 25;   // 예방지도 연계율 기본값(%): 학점×3의 25%까지 인정
 const DEFAULT_METHODS = ['정서적 지원','보충과제 부여','온라인 콘텐츠 수강','보충수업','튜터링','상담','기타'];
 var customMethods = [];
 function getAllMethods() { return DEFAULT_METHODS.concat(customMethods); }
@@ -2380,7 +2381,9 @@ var DB = {
       try { d = s ? JSON.parse(s) : null; } catch(e) { DB.err = '저장된 데이터를 읽지 못했습니다. 데이터 폴더의 backups에서 이전 파일을 불러올 수 있습니다.'; }
       DB.data = Object.assign(DB.blank(), d || {});
       DB.data.settings = Object.assign({ capMode:'x3', teacher:'' }, DB.data.settings || {});
+      ISU.migrated = [];
       DB.data.courses.forEach(ISU.normalize);
+      if (ISU.migrated.length) DB.save();
     }, function(){ DB.data = DB.blank(); });
   },
   save: function(){
@@ -2549,7 +2552,7 @@ var ISU = {
   /* ── 모델 도우미 ── */
   course: function(){ var id = DB.data && DB.data.current; return DB.data ? DB.data.courses.filter(function(c){ return c.id === id; })[0] || null : null; },
   normalize: function(c){
-    c.rates = c.rates || {}; STUDENT_TYPES.forEach(function(t){ if (c.rates[t] === undefined) c.rates[t] = 50; });
+    c.rates = c.rates || {}; STUDENT_TYPES.forEach(function(t){ if (c.rates[t] === undefined) c.rates[t] = ISU_DEFAULT_RATE; });
     c.methods = c.methods || {};
     ['prev','boch','choo'].forEach(function(p){
       if (!c.methods[p]) c.methods[p] = ISU_DEFAULT_METHODS[p].map(function(m){ return { name:m[0], plan:!!m[1] }; });
@@ -2559,7 +2562,24 @@ var ISU = {
     if (!c.boch.hours) c.boch.hours = (c.credits||1)*3;
     if (!c.choo.hours) c.choo.hours = (c.credits||1)*3;
     ISU.resize(c);
+    ISU.migrateRate(c);
     return c;
+  },
+  /* 2026-12: 예방지도 연계율 기본값 50% → 25% (학점×3의 25%: 4학점 3시간, 3학점 2시간, 1학점 0시간).
+     손대지 않은 기본값(모두 50%)인 과목만 바꾸고, 예방지도 회차 수는 늘어난 칸이 모두 비어 있을 때만 줄임. */
+  migrateRate: function(c){
+    if (c.rateV >= 2) return;
+    c.rateV = 2;
+    if (!STUDENT_TYPES.every(function(t){ return Number(c.rates[t]) === 50; })) return;
+    var od = ISU.prevDefault(c);
+    STUDENT_TYPES.forEach(function(t){ c.rates[t] = ISU_DEFAULT_RATE; });
+    var nd = ISU.prevDefault(c);
+    if (c.prev.count === od && nd < od) {
+      var used = c.prev.sessions.some(function(x, j){ return j >= nd && x && (String(x.date||'').trim() || String(x.method||'').trim()); }) ||
+        c.prev.students.some(function(s){ return (s.dates||[]).some(function(d, j){ return j >= nd && String(d||'').trim(); }); });
+      if (!used) { c.prev.count = nd; ISU.resize(c); }
+    }
+    (ISU.migrated = ISU.migrated || []).push(c.id);
   },
   resize: function(c){
     function fit(arr, n, mk){ while (arr.length < n) arr.push(mk()); arr.length = n; return arr; }
@@ -3665,8 +3685,10 @@ var Login = {
       var st = r.settings || {};
       DB.data = Object.assign(DB.blank(), { courses: r.courses || [], lists: r.lists || {}, chooCustom: st.chooCustom || [],
         settings: { capMode: st.capMode || 'x3', teacher: r.user.name }, current: null });
+      ISU.migrated = [];
       DB.data.courses.forEach(ISU.normalize);
       DB.takeSnap();
+      if (ISU.migrated.length) { ISU.migrated.forEach(function(id){ DB.snap.c[id] = ''; }); DB.save(); }
       ISU.view = 'home'; ISU.accounts = null;
       Login.applyRole(st.school);
       restoreLists();
