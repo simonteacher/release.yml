@@ -324,6 +324,7 @@ table.atbl th,table.atbl td{border:1px solid #d5dae2;padding:0;text-align:center
 .isu-toolbar .sp{flex:1}
 .isu-toolbar .btn[disabled]{opacity:.45;cursor:not-allowed}
 .isu-kpi{font-size:14px;color:var(--ink-2)}.isu-kpi b{font-size:17px;color:var(--ink)}.isu-kpi b.ok{color:var(--ok)}
+.emo-cut{color:#b45309;font-weight:700;font-size:11px}
 .isu-mbar{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 6px}
 .isu-mstat{font-size:12px;padding:4px 9px;border-radius:999px;background:var(--pc-soft);color:var(--pc-ink)}
 .isu-mstat.off{background:#f0f2f5;color:var(--muted)}
@@ -838,7 +839,8 @@ const SEM_LABEL = {
 const APP_LABEL = { prev:'예방지도', boch:'보충지도', choo:'추가학습' };
 const APP_COLOR = { prev:'prev', boch:'boch', choo:'boch' };
 const STUDENT_TYPES = ['일반학생','학생선수','이주배경학생','학습지원 대상 학생'];
-const ISU_DEFAULT_RATE = 25;   // 예방지도 연계율 기본값(%): 학점×3의 25%까지 인정
+const ISU_DEFAULT_RATE = 50;   // 예방지도 시수를 보충·추가로 인정하는 비율(연계율) 기본값(%)
+const ISU_EMO_RATE = 25;       // 예방지도 중 ‘정서적 지원’ 회차를 인정하는 한도: 학점×3의 25% (4학점 3, 3학점 2, 1학점 0시간)
 const DEFAULT_METHODS = ['정서적 지원','보충과제 부여','온라인 콘텐츠 수강','보충수업','튜터링','상담','기타'];
 var customMethods = [];
 function getAllMethods() { return DEFAULT_METHODS.concat(customMethods); }
@@ -2561,25 +2563,42 @@ var ISU = {
     if (!c.prev.count) c.prev.count = ISU.prevDefault(c);
     if (!c.boch.hours) c.boch.hours = (c.credits||1)*3;
     if (!c.choo.hours) c.choo.hours = (c.credits||1)*3;
+    if (c.emoRate === undefined) c.emoRate = ISU_EMO_RATE;
     ISU.resize(c);
     ISU.migrateRate(c);
     return c;
   },
-  /* 2026-12: 예방지도 연계율 기본값 50% → 25% (학점×3의 25%: 4학점 3시간, 3학점 2시간, 1학점 0시간).
-     손대지 않은 기본값(모두 50%)인 과목만 바꾸고, 예방지도 회차 수는 늘어난 칸이 모두 비어 있을 때만 줄임. */
+  /* 2026-12-03 연계율을 25%로 잘못 바꾼 것을 되돌림(rateV 2 → 50%). 손대지 않은 과목만, 회차는 늘리기만 함 */
   migrateRate: function(c){
-    if (c.rateV >= 2) return;
-    c.rateV = 2;
-    if (!STUDENT_TYPES.every(function(t){ return Number(c.rates[t]) === 50; })) return;
+    if (c.rateV >= 3) return;
+    var was = c.rateV; c.rateV = 3;
+    if (was !== 2 || !STUDENT_TYPES.every(function(t){ return Number(c.rates[t]) === 25; })) return;
     var od = ISU.prevDefault(c);
     STUDENT_TYPES.forEach(function(t){ c.rates[t] = ISU_DEFAULT_RATE; });
     var nd = ISU.prevDefault(c);
-    if (c.prev.count === od && nd < od) {
-      var used = c.prev.sessions.some(function(x, j){ return j >= nd && x && (String(x.date||'').trim() || String(x.method||'').trim()); }) ||
-        c.prev.students.some(function(s){ return (s.dates||[]).some(function(d, j){ return j >= nd && String(d||'').trim(); }); });
-      if (!used) { c.prev.count = nd; ISU.resize(c); }
-    }
+    if (c.prev.count === od && nd > od) { c.prev.count = nd; ISU.resize(c); }
     (ISU.migrated = ISU.migrated || []).push(c.id);
+  },
+  /* 예방지도 중 ‘정서적 지원’ 회차는 학점×3의 정서 비율(기본 25%)까지만 참여 시수로 인정 */
+  isEmo: function(name){ return /정서/.test(String(name || '')); },
+  emoCap: function(c){
+    if (c.emoRate === '' || c.emoRate === null) return Infinity;
+    var r = Number(c.emoRate); if (!isFinite(r) || r < 0) r = 0;
+    return Math.floor((Number(c.credits)||0) * 3 * r / 100 + 1e-9);
+  },
+  prevSplit: function(c, s){
+    var n = 0, e = 0;
+    (s.dates||[]).forEach(function(d, j){
+      if (!String(d||'').trim()) return;
+      if (ISU.isEmo((c.prev.sessions[j]||{}).method)) e++; else n++;
+    });
+    return { raw: n + e, emo: e, counted: n + Math.min(e, ISU.emoCap(c)) };
+  },
+  prevHrsHtml: function(c, s){
+    var x = ISU.prevSplit(c, s);
+    if (!x.raw) return '미참여';
+    if (x.counted >= x.raw) return String(x.raw);
+    return x.raw + ' <small class="emo-cut" title="정서적 지원 '+x.emo+'회 중 '+ISU.emoCap(c)+'회까지만 인정">(인정 '+x.counted+')</small>';
   },
   resize: function(c){
     function fit(arr, n, mk){ while (arr.length < n) arr.push(mk()); arr.length = n; return arr; }
@@ -2678,8 +2697,8 @@ var ISU = {
   link: function(c, sid){
     var p = c.prev.students.filter(function(x){ return x.sid === sid; })[0];
     if (!p) return { joined:false, hours:0, link:0, period:'', cap:0 };
-    var h = ISU.prevHours(p), cap = ISU.cap(c, p.type || '일반학생');
-    return { joined: h > 0, hours: h, link: Math.min(h, cap), period: ISU.period(p.dates), cap: cap };
+    var h = ISU.prevHours(p), cnt = ISU.prevSplit(c, p).counted, cap = ISU.cap(c, p.type || '일반학생');
+    return { joined: h > 0, hours: h, counted: cnt, link: Math.min(cnt, cap), period: ISU.period(p.dates), cap: cap };
   },
   row: function(c, prog, s){
     var att = ISU.prevHours(s);
@@ -3008,6 +3027,12 @@ var ISU = {
       sel('capMode', [['x3','학점 × 3 × 연계율 (보충지도 운영 시수 기준)'],['excel','보통교과 학점 × 5, 전문교과 학점 × 3 (기존 엑셀 방식)']], c.capMode) + '</label></div>' +
       '<p class="isu-hint">지금 계산: 학점 '+c.credits+' × '+ISU.mult(c)+' × 연계율 ÷ 100 (소수점 버림). 학교 학업성적관리위원회 기준에 맞게 고르세요. 고른 방식은 새 과목의 기본값이 됩니다.</p></div>';
 
+    var ec = ISU.emoCap(c);
+    h += '<div class="isu-card"><h3>예방지도 중 정서적 프로그램 인정 한도</h3><div class="isu-form">' +
+      '<label>정서적 지원 인정 비율(%)<input type="number" min="0" max="100" value="'+ea(c.emoRate)+'" data-set="c:emoRate"></label>' +
+      '<label>인정되는 최대 시수<input value="'+(ec === Infinity ? '제한 없음' : ec + '시간')+'" disabled></label></div>' +
+      '<p class="isu-hint">예방지도 회차의 운영 방법이 ‘정서적 지원’이면 학점 '+c.credits+' × 3 × 비율 ÷ 100 (소수점 버림)까지만 참여 시수로 셉니다. 예: 4학점 3시간, 3학점 2시간, 1학점 0시간(25% 기준). 비우면 제한하지 않습니다.</p></div>';
+
     h += '<div class="isu-card"><h3>운영 시수</h3><div class="isu-form">' +
       '<label>예방지도 회차 수<input type="number" min="1" max="60" value="'+c.prev.count+'" data-set="count:prev"></label>' +
       '<label>보충지도 운영 시수<input type="number" min="1" max="60" value="'+c.boch.hours+'" data-set="count:boch"></label>' +
@@ -3033,8 +3058,9 @@ var ISU = {
     var h = '<div class="isu-mbar">';
     c.methods[prog].forEach(function(m){
       var used = sess.filter(function(s){ return s.method === m.name; }).length;
-      var warn = !m.plan && used > 0;
-      h += '<span class="isu-mstat'+(warn?' warn':'')+(m.plan?'':' off')+'" title="'+(m.plan?'계획한 방법':'계획에 없는 방법')+'"><b>'+esc2(m.name)+'</b> '+used+'회 · '+Math.round(used/n*100)+'%</span>';
+      var emo = prog === 'prev' && ISU.isEmo(m.name) ? ISU.emoCap(c) : Infinity;
+      var warn = (!m.plan && used > 0) || used > emo;
+      h += '<span class="isu-mstat'+(warn?' warn':'')+(m.plan?'':' off')+'" title="'+(used > emo ? '정서적 지원은 '+emo+'시간까지만 인정됩니다' : m.plan?'계획한 방법':'계획에 없는 방법')+'"><b>'+esc2(m.name)+'</b> '+used+'회 · '+Math.round(used/n*100)+'%'+(emo !== Infinity ? ' · 인정 최대 '+emo+'시간' : '')+'</span>';
     });
     var none = sess.filter(function(s){ return !s.method; }).length;
     if (none) h += '<span class="isu-mstat off">방법 미선택 '+none+'회</span>';
@@ -3078,7 +3104,7 @@ var ISU = {
     P.students.forEach(function(s, i){
       var hrs = ISU.prevHours(s);
       h += '<tr><td class="c-no stk1">'+(i+1)+'</td>'+ISU.sidCell(s.sid,'stk2')+'<td class="nm stk3">'+esc2(s.name)+'</td><td>'+ISU.typeSelect('ptype:'+i, s.type)+'</td>' +
-        '<td class="num'+(hrs?'':' z')+'">'+(hrs||'미참여')+'</td><td class="num">'+ISU.cap(c, s.type)+'</td><td class="per">'+esc2(ISU.period(s.dates))+'</td>';
+        '<td class="num'+(hrs?'':' z')+'">'+ISU.prevHrsHtml(c, s)+'</td><td class="num">'+ISU.cap(c, s.type)+'</td><td class="per">'+esc2(ISU.period(s.dates))+'</td>';
       for (var j2=0;j2<n;j2++) h += '<td class="cell'+(s.dates[j2]?' on':'')+'"><input value="'+ea(s.dates[j2])+'" data-set="pdate:'+i+':'+j2+'"></td>';
       h += '<td><button class="isu-x" title="학생 삭제" data-act="delStu" data-t="prev" data-i="'+i+'">✕</button></td></tr>';
     });
@@ -3201,6 +3227,7 @@ var ISU = {
       var f = path[1];
       if (f === 'year' || f === 'credits' || f === 'grade') { v = parseInt(v,10); if (!v || v < 1) return ISU.renderSoon(); }
       var oldDefault = ISU.prevDefault(c), oldHours = (c.credits||1)*3;
+      if (f === 'emoRate') v = v === '' ? '' : Math.max(0, Math.min(100, Number(v) || 0));
       c[f] = v;
       if (f === 'credits') {
         if (c.prev.count === oldDefault) c.prev.count = ISU.prevDefault(c);
@@ -3233,7 +3260,7 @@ var ISU = {
       el.value = s.dates[+path[2]]; rer = false;
       var tr = el.closest('tr'), tds = tr.children, hrs = ISU.prevHours(s);
       el.parentNode.classList.toggle('on', !!s.dates[+path[2]]);
-      tds[4].textContent = hrs || '미참여'; tds[4].className = 'num' + (hrs ? '' : ' z');
+      tds[4].innerHTML = ISU.prevHrsHtml(c, s); tds[4].className = 'num' + (hrs ? '' : ' z');
       tds[6].textContent = ISU.period(s.dates);
     }
     else if (k === 'bdate') {
