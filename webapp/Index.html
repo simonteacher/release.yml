@@ -1317,6 +1317,7 @@ function setAttended(app, si, val) {
     }
   }
 }
+function attendHeld(a, ci) { return (a.students || []).some(function(s){ return s.dates && String(s.dates[ci] || '').trim(); }); }
 function setDate(app, si, ci, val) {
   var a = STATE[app].attend;
   if (!a.students[si]) return;
@@ -1334,6 +1335,11 @@ function setDate(app, si, ci, val) {
       var dateCells = rows[si].querySelectorAll('td.a-date');
       var cell = dateCells[ci];
       if (cell) cell.classList.toggle('attended', !!(val && val.trim()));
+      var held = attendHeld(a, ci);
+      Array.prototype.forEach.call(rows, function(tr, ri){
+        var td = tr.querySelectorAll('td.a-date')[ci], st = a.students[ri];
+        if (td && st) td.classList.toggle('abs', held && !String((st.dates || [])[ci] || '').trim());
+      });
       var sumCells = rows[si].querySelectorAll('td.a-sum');
       var done = (n > 0 && attended === n);
       var cls = 'a-sum' + (attended===0?' z':'') + (done?' done':'');
@@ -1451,7 +1457,7 @@ function renderAttend(app) {
       var mIdx2 = allMethods.indexOf(methods[ci]||'');
       var mBg = mIdx2 >= 0 ? ' m'+mIdx2 : '';
       var dVal = stu.dates[ci] || '';
-      var attCls = dVal ? ' attended' : '';
+      var attCls = dVal ? ' attended' : (attendHeld(a, ci) ? ' abs' : '');
       var phTxt = (si===0 && ci===0) ? '예:7/8' : '';
       tbody += '<td class="a-date'+mBg+attCls+'" style="width:64px;min-width:64px;background:'+(mIdx2>=0?'':'#f5f5f5')+'">' +
         '<input type="text" placeholder="'+phTxt+'" value="'+esc2(dVal)+'" ' +
@@ -1486,7 +1492,7 @@ function exportAttendXlsx(app) {
   a.students.forEach(function(stu){
     var v = stu.attended || 0;
     var row=[stu.num,stu.id,stu.name,stu.type,v>0?v:'미참여',Number(computeHours(v,th,n))];
-    for (var di=0; di<n; di++) row.push((stu.dates&&stu.dates[di])||'');
+    for (var di=0; di<n; di++) row.push((stu.dates&&stu.dates[di]) || (attendHeld(a, di) ? '/' : ''));
     aoa.push(row);
   });
   var wb=XLSX.utils.book_new();
@@ -2033,6 +2039,13 @@ ISU_PRINT.notice = function() {
   n.style.cssText = 'position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#1c2433;color:#fff;padding:10px 18px;border-radius:10px;font-size:14px;z-index:100000;box-shadow:0 6px 20px rgba(0,0,0,.2)';
   document.body.appendChild(n); setTimeout(function(){ n.remove(); }, 2200);
 };
+/* ── 결석 빗금(/) : 운영한 회차의 빈칸 ── */
+function ISU_ABS_CSS(sel) {
+  return sel + '{background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27 preserveAspectRatio=%27none%27%3E%3Cline x1=%270%27 y1=%27100%27 x2=%27100%27 y2=%270%27 stroke=%27%237d8696%27 stroke-width=%271.3%27 vector-effect=%27non-scaling-stroke%27/%3E%3C/svg%3E")!important;' +
+    'background-size:100% 100%!important;background-repeat:no-repeat!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}';
+}
+(function(){ var st = document.createElement('style'); st.textContent = ISU_ABS_CSS('#isu-root td.cell.abs') + ISU_ABS_CSS('.atbl td.a-date.abs'); document.head.appendChild(st); })();
+
 /* ── 파일로 받기 ── */
 function ISU_SAVE(blob, name) {
   var a = document.createElement('a'), u = URL.createObjectURL(blob);
@@ -2066,6 +2079,14 @@ function ISU_PDF(ov, st, land, name) {
     Array.prototype.forEach.call(d.querySelectorAll('[data-type],[data-date],[data-method]'), function(el){
       var v = el.getAttribute('data-type') || el.getAttribute('data-date') || el.getAttribute('data-method') || '';
       var sp = d.createElement('span'); sp.className = 'pdf-v'; sp.textContent = v; el.appendChild(sp);
+    });
+    // 결석 빗금: PDF 도구가 배경 그림을 늘이지 못해 칸마다 기울인 선으로 다시 그림
+    Array.prototype.forEach.call(d.querySelectorAll('td.ab, td.abs'), function(td){
+      var r = td.getBoundingClientRect(), w = r.width, h = r.height; if (!w || !h) return;
+      td.style.setProperty('background-image', 'none', 'important'); td.style.position = 'relative'; td.style.overflow = 'hidden';
+      var ln = d.createElement('div');
+      ln.style.cssText = 'position:absolute;left:0;bottom:0;height:1px;background:#7d8696;transform-origin:0 100%;width:' + Math.sqrt(w*w + h*h) + 'px;transform:rotate(' + (-Math.atan2(h, w) * 180 / Math.PI) + 'deg)';
+      td.appendChild(ln);
     });
     var sc = d.createElement('script'); sc.src = ISU_PDF_LIB;
     sc.onerror = function(){ finish(new Error('PDF 도구를 불러오지 못했습니다')); };
@@ -2210,6 +2231,7 @@ function doPrint(app, tab, mode) {
     '.atbl .a-type::after{content:attr(data-type);font-size:6.5pt}' +
     '.atbl .a-date::after{content:attr(data-date);font-size:6.5pt;color:#2e7d32;font-weight:700}' +
     '.atbl .ch-method::after{content:attr(data-method);font-size:5.5pt;color:white}' +
+    ISU_ABS_CSS('.atbl td.a-date.abs') +
     /* 가정통신문 */
     (isGtong ?
       '.gtong-wrap{padding:0!important;background:#fff!important;gap:0!important;min-height:auto!important;width:100%!important;align-items:stretch!important}' +
@@ -2675,6 +2697,24 @@ var ISU = {
     (ISU.migrated = ISU.migrated || []).push(c.id);
   },
   /* 예방지도 중 ‘정서적 지원’ 회차는 학점×3의 정서 비율(기본 25%)까지만 참여 시수로 인정 */
+  /* 운영한 회차: 머리글에 날짜가 있거나 그 회차에 출석한 학생이 있음 → 빈칸은 결석(빗금) */
+  held: function(c, prog, j){
+    var P = c[prog], ss = P.sessions[j];
+    if (ss && String(ss.date || '').trim()) return true;
+    return P.students.some(function(s){ return String((s.dates || [])[j] || '').trim(); });
+  },
+  absMarks: function(c, prog, s, mark){
+    return (s.dates || []).map(function(d, j){ return String(d || '').trim() ? d : (ISU.held(c, prog, j) ? mark : ''); });
+  },
+  paintAbs: function(c, prog){
+    var re = prog === 'prev' ? /^pdate:(\d+):(\d+)$/ : new RegExp('^bdate:' + prog + ':(\\d+):(\\d+)$');
+    var held = {};
+    Array.prototype.forEach.call(document.querySelectorAll('#isu-root td.cell input[data-set]'), function(inp){
+      var m = inp.getAttribute('data-set').match(re); if (!m) return;
+      var j = +m[2]; if (held[j] === undefined) held[j] = ISU.held(c, prog, j);
+      inp.parentNode.classList.toggle('abs', held[j] && !String(inp.value || '').trim());
+    });
+  },
   isEmo: function(name){ return /정서/.test(String(name || '')); },
   emoCap: function(c){
     if (c.emoRate === '' || c.emoRate === null) return Infinity;
@@ -3196,11 +3236,12 @@ var ISU = {
     for (j=0;j<n;j++) h += '<th class="c-s"><div class="isu-dfill"><input value="'+ea(P.sessions[j].date)+'" placeholder="날짜" data-set="sdate:prev:'+j+'"><button title="빈칸 채우기" data-act="fillPrev" data-j="'+j+'">↓</button></div></th>';
     h += '</tr></thead><tbody>';
     if (!P.students.length) h += '<tr><td colspan="'+(8+n)+'" class="isu-none">학생이 없습니다. 선정 명단에서 가져오거나 아래에서 추가하세요.</td></tr>';
+    var heldP = []; for (var hj=0; hj<n; hj++) heldP.push(ISU.held(c, 'prev', hj));
     P.students.forEach(function(s, i){
       var hrs = ISU.prevHours(s);
       h += '<tr><td class="c-no stk1">'+(i+1)+'</td>'+ISU.sidCell(s.sid,'stk2')+'<td class="nm stk3">'+esc2(s.name)+'</td><td>'+ISU.typeSelect('ptype:'+i, s.type)+'</td>' +
         '<td class="num'+(hrs?'':' z')+'">'+ISU.prevHrsHtml(c, s)+'</td><td class="num">'+ISU.cap(c, s.type)+'</td><td class="per">'+esc2(ISU.period(s.dates))+'</td>';
-      for (var j2=0;j2<n;j2++) h += '<td class="cell'+(s.dates[j2]?' on':'')+'"><input value="'+ea(s.dates[j2])+'" data-set="pdate:'+i+':'+j2+'"></td>';
+      for (var j2=0;j2<n;j2++) h += '<td class="cell'+(s.dates[j2]?' on':(heldP[j2]?' abs':''))+'"><input value="'+ea(s.dates[j2])+'" data-set="pdate:'+i+':'+j2+'"></td>';
       h += '<td><button class="isu-x" title="학생 삭제" data-act="delStu" data-t="prev" data-i="'+i+'">✕</button></td></tr>';
     });
     h += '</tbody></table></div>' + ISU.addRow('prev');
@@ -3255,12 +3296,13 @@ var ISU = {
     for (j=0;j<n;j++) h += '<th class="c-s"><div class="isu-dfill"><input value="'+ea(P.sessions[j].date)+'" placeholder="날짜" data-set="sdate:'+p+':'+j+'"><button title="빈칸 채우기" data-act="fillProg" data-p="'+p+'" data-j="'+j+'">↓</button></div></th>';
     h += '</tr></thead><tbody>';
     if (!P.students.length) h += '<tr><td colspan="'+(9+n)+'" class="isu-none">학생이 없습니다. ‘보충·추가 명단’ 단계에서 학생을 넣으세요.</td></tr>';
+    var heldB = []; for (var hj2=0; hj2<n; hj2++) heldB.push(ISU.held(c, p, hj2));
     P.students.forEach(function(s, i){
       var r = ISU.row(c, p, s);
       h += '<tr><td class="c-no stk1">'+(i+1)+'</td>'+ISU.sidCell(s.sid,'stk2')+'<td class="nm stk3">'+esc2(s.name)+'</td><td>'+ISU.typeSelect('rtype:'+p+':'+i, s.type)+'</td>' +
         '<td><span class="isu-badge '+(r.ok?'ok':'no')+'">'+(r.ok?'충족':'미충족')+'</span></td><td class="num">'+r.total+'</td>' +
         '<td class="num'+(r.lk.joined?'':' z')+'">'+(r.lk.joined?r.lk.link:'미참여')+'</td><td class="per">'+esc2(r.lk.period)+'</td><td class="num">'+r.att+'</td>';
-      for (var j2=0;j2<n;j2++) h += '<td class="cell'+(s.dates[j2]?' on':'')+'"><input value="'+ea(s.dates[j2])+'" data-set="bdate:'+p+':'+i+':'+j2+'"></td>';
+      for (var j2=0;j2<n;j2++) h += '<td class="cell'+(s.dates[j2]?' on':(heldB[j2]?' abs':''))+'"><input value="'+ea(s.dates[j2])+'" data-set="bdate:'+p+':'+i+':'+j2+'"></td>';
       h += '</tr>';
     });
     return h + '</tbody></table></div>';
@@ -3349,19 +3391,19 @@ var ISU = {
       arr[i].name = nv;
       c[path[1]].sessions.forEach(function(s){ if (s.method === old) s.method = nv; });
     } else if (k === 'smethod') { c[path[1]].sessions[+path[2]].method = v; }
-    else if (k === 'sdate') { c[path[1]].sessions[+path[2]].date = ISU.normDate(v); rer = false; el.value = c[path[1]].sessions[+path[2]].date; }
+    else if (k === 'sdate') { c[path[1]].sessions[+path[2]].date = ISU.normDate(v); rer = false; el.value = c[path[1]].sessions[+path[2]].date; ISU.paintAbs(c, path[1]); }
     else if (k === 'pdate') {
       var s = c.prev.students[+path[1]]; s.dates[+path[2]] = ISU.normDate(v);
       el.value = s.dates[+path[2]]; rer = false;
       var tr = el.closest('tr'), tds = tr.children, hrs = ISU.prevHours(s);
-      el.parentNode.classList.toggle('on', !!s.dates[+path[2]]);
+      el.parentNode.classList.toggle('on', !!s.dates[+path[2]]); ISU.paintAbs(c, 'prev');
       tds[4].innerHTML = ISU.prevHrsHtml(c, s); tds[4].className = 'num' + (hrs ? '' : ' z');
       tds[6].textContent = ISU.period(s.dates);
     }
     else if (k === 'bdate') {
       var pp = path[1], bs = c[pp].students[+path[2]], jj = +path[3];
       bs.dates[jj] = ISU.normDate(v); el.value = bs.dates[jj]; rer = false;
-      el.parentNode.classList.toggle('on', !!bs.dates[jj]);
+      el.parentNode.classList.toggle('on', !!bs.dates[jj]); ISU.paintAbs(c, pp);
       var rr = ISU.row(c, pp, bs), tds2 = el.closest('tr').children;
       tds2[4].innerHTML = '<span class="isu-badge '+(rr.ok?'ok':'no')+'">'+(rr.ok?'충족':'미충족')+'</span>';
       tds2[5].textContent = rr.total; tds2[8].textContent = rr.att;
@@ -3621,7 +3663,7 @@ var ISU = {
     var h1 = ['순번','학번','이름','구분','참여 시수','인정 시수','인정 상한','운영 기간'], h2 = ['','','','','','','','운영방법'], h3 = ['','','','','','','','날짜'];
     for (var j=0;j<n;j++){ h1.push((j+1)+'회'); h2.push(c.prev.sessions[j].method||''); h3.push(c.prev.sessions[j].date||''); }
     aoa.push(h1, h2, h3);
-    c.prev.students.forEach(function(s,i){ var x = ISU.prevSplit(c, s); aoa.push([i+1, s.sid, s.name, s.type, x.raw||'미참여', x.raw ? x.counted : '', ISU.cap(c,s.type), ISU.period(s.dates)].concat(s.dates.map(function(d){ return d||''; }))); });
+    c.prev.students.forEach(function(s,i){ var x = ISU.prevSplit(c, s); aoa.push([i+1, s.sid, s.name, s.type, x.raw||'미참여', x.raw ? x.counted : '', ISU.cap(c,s.type), ISU.period(s.dates)].concat(ISU.absMarks(c, 'prev', s, '/'))); });
     var ec = ISU.emoCap(c);
     if (ec !== Infinity) aoa.push([], ['※ 인정 시수: 운영 방법이 ‘정서적 지원’인 회차는 학점×3의 '+c.emoRate+'%('+ec+'시간)까지만 셉니다. 인정 상한: 보충·추가로 인정되는 예방지도 시간의 최대치입니다.']);
     return XLSX.utils.aoa_to_sheet(aoa);
@@ -3631,7 +3673,7 @@ var ISU = {
     var h1 = ['순번','학번','이름','구분','최종 충족','합계','예방 인정','예방지도 기간',ISU_PROGS[p]+' 시수'], h2 = ['','','','','','','','','운영방법'], h3 = ['','','','','','','','','날짜'];
     for (var j=0;j<n;j++){ h1.push(j+1); h2.push(c[p].sessions[j].method||''); h3.push(c[p].sessions[j].date||''); }
     aoa.push(h1, h2, h3);
-    c[p].students.forEach(function(s,i){ var r = ISU.row(c,p,s); aoa.push([i+1, s.sid, s.name, s.type, r.ok?'충족':'미충족', r.total, r.lk.joined?r.lk.link:'미참여', r.lk.period, r.att].concat(s.dates.map(function(m){ return m||''; }))); });
+    c[p].students.forEach(function(s,i){ var r = ISU.row(c,p,s); aoa.push([i+1, s.sid, s.name, s.type, r.ok?'충족':'미충족', r.total, r.lk.joined?r.lk.link:'미참여', r.lk.period, r.att].concat(ISU.absMarks(c, p, s, '/'))); });
     return XLSX.utils.aoa_to_sheet(aoa);
   },
   sheetResult: function(c){
@@ -3706,17 +3748,17 @@ var ISU = {
 
   /* ── 인쇄 ── */
   print: function(c, what, mode){
-    var title, body = '', land = what !== 'result';
-    function tbl(head, rows){ return '<table class="pt"><thead><tr>'+head.map(function(h){ return '<th>'+h+'</th>'; }).join('')+'</tr></thead><tbody>'+rows.map(function(r){ return '<tr>'+r.map(function(v){ return '<td>'+esc2(v)+'</td>'; }).join('')+'</tr>'; }).join('')+'</tbody></table>'; }
+    var title, body = '', land = what !== 'result', ABS = {};
+    function tbl(head, rows){ return '<table class="pt"><thead><tr>'+head.map(function(h){ return '<th>'+h+'</th>'; }).join('')+'</tr></thead><tbody>'+rows.map(function(r){ return '<tr>'+r.map(function(v){ return v === ABS ? '<td class="ab"></td>' : '<td>'+esc2(v)+'</td>'; }).join('')+'</tr>'; }).join('')+'</tbody></table>'; }
     var meta = '<div class="pm">'+c.year+'학년도 '+c.sem+'학기 · '+esc2(c.subject)+' · '+c.grade+'학년 · 지도교사 '+esc2(c.teacher||'')+(c.teacher?' (서명)':'')+'</div>';
     if (what === 'prev') {
       title = '최소 성취수준 예방지도 출석부';
       var hd = ['순번','학번','이름','구분','시수','기간'].concat(c.prev.sessions.map(function(s,j){ return (j+1)+'<br><small>'+esc2(s.method||'')+'</small>'; }));
-      body = tbl(hd, c.prev.students.map(function(s,i){ var x = ISU.prevSplit(c, s); return [i+1, s.sid, s.name, s.type, !x.raw ? '미참여' : x.counted < x.raw ? x.raw+' (인정 '+x.counted+')' : x.raw, ISU.period(s.dates)].concat(s.dates); }));
+      body = tbl(hd, c.prev.students.map(function(s,i){ var x = ISU.prevSplit(c, s); return [i+1, s.sid, s.name, s.type, !x.raw ? '미참여' : x.counted < x.raw ? x.raw+' (인정 '+x.counted+')' : x.raw, ISU.period(s.dates)].concat(ISU.absMarks(c, 'prev', s, ABS)); }));
     } else if (what === 'boch' || what === 'choo') {
       title = '최소 성취수준 보장 '+ISU_PROGS[what]+' 출석부';
       var hd2 = ['순번','학번','이름','구분','충족','합계','예방','시수'].concat(c[what].sessions.map(function(s,j){ return (j+1)+'<br><small>'+esc2(s.method||'')+'</small>'; }));
-      body = tbl(hd2, c[what].students.map(function(s,i){ var r = ISU.row(c,what,s); return [i+1, s.sid, s.name, s.type, r.ok?'충족':'미충족', r.total, r.lk.joined?r.lk.link:'미참여', r.att].concat(s.dates); }));
+      body = tbl(hd2, c[what].students.map(function(s,i){ var r = ISU.row(c,what,s); return [i+1, s.sid, s.name, s.type, r.ok?'충족':'미충족', r.total, r.lk.joined?r.lk.link:'미참여', r.att].concat(ISU.absMarks(c, what, s, ABS)); }));
     } else {
       title = '최소 성취수준 보장지도 이수 결과';
       ['boch','choo'].forEach(function(p){
@@ -3731,7 +3773,7 @@ var ISU = {
     var st = document.createElement('style'); st.id = '__print_style__';
     st.textContent = '@media print{body>*:not(#__print_overlay__){display:none!important}#__print_overlay__{display:block!important;font-family:Pretendard,"Malgun Gothic",sans-serif;color:#000}' +
       '@page{size:A4 '+(land?'landscape':'portrait')+';margin:10mm}.ph{font-size:15pt;margin:0 0 4px}.pm{font-size:9pt;margin-bottom:8px}#__print_overlay__ h3{font-size:11pt;margin:12px 0 4px}' +
-      '.pt{width:100%;border-collapse:collapse;font-size:8pt}.pt th,.pt td{border:1px solid #777;padding:3px 2px;text-align:center}.pt th{background:#eee}.pt small{font-weight:400;font-size:6.5pt}}';
+      '.pt{width:100%;border-collapse:collapse;font-size:8pt}.pt th,.pt td{border:1px solid #777;padding:3px 2px;text-align:center}.pt th{background:#eee}.pt small{font-weight:400;font-size:6.5pt}' + ISU_ABS_CSS('.pt td.ab') + '}';
     document.head.appendChild(st);
     if (mode === 'pdf') return ISU_PDF(ov, st, land, [c.subject || '과목', what === 'result' ? '이수결과' : ISU_PROGS[what] + '_출석부', c.year + '-' + c.sem + '학기'].join('_') + '.pdf');
     ISU_PRINT(ov, st);
