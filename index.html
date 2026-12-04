@@ -2061,9 +2061,10 @@ ISU_PRINT.notice = function() {
   document.body.appendChild(n); setTimeout(function(){ n.remove(); }, 2200);
 };
 /* ── 결석 빗금(/) : 운영한 회차의 빈칸 ── */
-function ISU_ABS_CSS(sel) {
-  return sel + '{background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27 preserveAspectRatio=%27none%27%3E%3Cline x1=%270%27 y1=%27100%27 x2=%27100%27 y2=%270%27 stroke=%27%237d8696%27 stroke-width=%271.3%27 vector-effect=%27non-scaling-stroke%27/%3E%3C/svg%3E")!important;' +
-    'background-size:100% 100%!important;background-repeat:no-repeat!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}';
+function ISU_ABS_CSS(sel, bw, bh) {
+  bw = bw || 14; bh = bh || 18;   // 칸 가운데에 작게 그리는 빗금 크기(px)
+  return sel + '{background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27 preserveAspectRatio=%27none%27%3E%3Cline x1=%270%27 y1=%27100%27 x2=%27100%27 y2=%270%27 stroke=%27%235f6878%27 stroke-width=%271.6%27 vector-effect=%27non-scaling-stroke%27/%3E%3C/svg%3E")!important;' +
+    'background-size:' + bw + 'px ' + bh + 'px!important;background-position:center!important;background-repeat:no-repeat!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}';
 }
 (function(){ var st = document.createElement('style'); st.textContent = ISU_ABS_CSS('#isu-root td.cell.abs') + ISU_ABS_CSS('.atbl td.a-date.abs'); document.head.appendChild(st); })();
 
@@ -2104,9 +2105,10 @@ function ISU_PDF(ov, st, land, name) {
     // 결석 빗금: PDF 도구가 배경 그림을 늘이지 못해 칸마다 기울인 선으로 다시 그림
     Array.prototype.forEach.call(d.querySelectorAll('td.ab, td.abs'), function(td){
       var r = td.getBoundingClientRect(), w = r.width, h = r.height; if (!w || !h) return;
+      var bw = Math.min(w * 0.6, td.classList.contains('ab') ? 9 : 14), bh = Math.min(h * 0.7, td.classList.contains('ab') ? 12 : 18);
       td.style.setProperty('background-image', 'none', 'important'); td.style.position = 'relative'; td.style.overflow = 'hidden';
       var ln = d.createElement('div');
-      ln.style.cssText = 'position:absolute;left:0;bottom:0;height:1px;background:#7d8696;transform-origin:0 100%;width:' + Math.sqrt(w*w + h*h) + 'px;transform:rotate(' + (-Math.atan2(h, w) * 180 / Math.PI) + 'deg)';
+      ln.style.cssText = 'position:absolute;height:1.2px;background:#5f6878;transform-origin:0 100%;left:' + ((w - bw) / 2) + 'px;bottom:' + ((h - bh) / 2) + 'px;width:' + Math.sqrt(bw*bw + bh*bh) + 'px;transform:rotate(' + (-Math.atan2(bh, bw) * 180 / Math.PI) + 'deg)';
       td.appendChild(ln);
     });
     var sc = d.createElement('script'); sc.src = ISU_PDF_LIB;
@@ -2252,7 +2254,7 @@ function doPrint(app, tab, mode) {
     '.atbl .a-type::after{content:attr(data-type);font-size:6.5pt}' +
     '.atbl .a-date::after{content:attr(data-date);font-size:6.5pt;color:#2e7d32;font-weight:700}' +
     '.atbl .ch-method::after{content:attr(data-method);font-size:5.5pt;color:white}' +
-    ISU_ABS_CSS('.atbl td.a-date.abs') +
+    ISU_ABS_CSS('.atbl td.a-date.abs', 10, 13) +
     /* 가정통신문 */
     (isGtong ?
       '.gtong-wrap{padding:0!important;background:#fff!important;gap:0!important;min-height:auto!important;width:100%!important;align-items:stretch!important}' +
@@ -3794,7 +3796,7 @@ var ISU = {
     var st = document.createElement('style'); st.id = '__print_style__';
     st.textContent = '@media print{body>*:not(#__print_overlay__){display:none!important}#__print_overlay__{display:block!important;font-family:Pretendard,"Malgun Gothic",sans-serif;color:#000}' +
       '@page{size:A4 '+(land?'landscape':'portrait')+';margin:10mm}.ph{font-size:15pt;margin:0 0 4px}.pm{font-size:9pt;margin-bottom:8px}#__print_overlay__ h3{font-size:11pt;margin:12px 0 4px}' +
-      '.pt{width:100%;border-collapse:collapse;font-size:8pt}.pt th,.pt td{border:1px solid #777;padding:3px 2px;text-align:center}.pt th{background:#eee}.pt small{font-weight:400;font-size:6.5pt}' + ISU_ABS_CSS('.pt td.ab') + '}';
+      '.pt{width:100%;border-collapse:collapse;font-size:8pt}.pt th,.pt td{border:1px solid #777;padding:3px 2px;text-align:center}.pt th{background:#eee}.pt small{font-weight:400;font-size:6.5pt}' + ISU_ABS_CSS('.pt td.ab', 9, 12) + '}';
     document.head.appendChild(st);
     if (mode === 'pdf') return ISU_PDF(ov, st, land, [c.subject || '과목', what === 'result' ? '이수결과' : ISU_PROGS[what] + '_출석부', c.year + '-' + c.sem + '학기'].join('_') + '.pdf');
     ISU_PRINT(ov, st);
