@@ -323,10 +323,19 @@ var SUBJ_ALIAS = {
   '과탐실2':'과학탐구실험2','과탐2':'과학탐구실험2','음악':'음악1','미술':'미술1','체육':'체육1'
 };
 var NOT_SUBJECT = /^(학년|반|번호|이름|성명|학번|연번|순번|과목수|합계|비고|학적변동|편제|학점|학점당시수|구분|학생구분)$|출석률|성취|시수|기준|여부|사유/;
-function normSubj_(raw) {
-  var s = String(raw == null ? '' : raw).replace(/_x000D_/g, '').replace(/\s+/g, '');
+function cleanSubj_(raw) { return String(raw == null ? '' : raw).replace(/_x000D_/g, '').replace(/\s+/g, ''); }
+/** 줄임말(예: 영어2 → 공통영어2)은 그 이름의 과목이 따로 없을 때만 바꿈.
+    keep: 프로그램에 등록된 과목명과 이 탭 머리글에 그대로 적힌 과목명 → 그대로 둠 */
+function normSubj_(raw, keep) {
+  var s = cleanSubj_(raw);
   if (!s) return '';
+  if (keep && keep[s]) return s;
   return SUBJ_ALIAS[s] || s;
+}
+function courseSubjects_() {
+  var o = {}, i = HEADERS.courses.indexOf('과목');
+  try { rows_('courses').forEach(function (r) { var sj = cleanSubj_(r[i]); if (sj) o[sj] = 1; }); } catch (e) {}
+  return o;
 }
 function isMark_(v) { return /^(○|◯|●|o|y|1|v|✓|✔|√|true)$/i.test(String(v == null ? '' : v).trim()); }
 function ensureListTabs_() {
@@ -345,15 +354,19 @@ function parseListTab_(app) {
   var n = sh.getLastRow(), w = sh.getLastColumn();
   if (n < 2 || w < 1) return res;              // 머리글만 있거나 비어 있음
   var v = sh.getRange(1, 1, n, w).getDisplayValues();
-  var hr = -1, col = {};
+  var hr = -1, col = {}, known = courseSubjects_();
   for (var r = 0; r < Math.min(v.length, 15) && hr < 0; r++) {
     var row = v[r].map(function (x) { return String(x).replace(/\s+/g, ''); });
     if (row.indexOf('반') >= 0 && row.indexOf('번호') >= 0 && (row.indexOf('이름') >= 0 || row.indexOf('성명') >= 0)) {
       hr = r; col = { subj: {} };
+      // 같은 탭에 ‘영어2’와 ‘공통영어2’가 함께 있으면 서로 다른 과목으로 봄
+      var keep = Object.assign({}, known), names = {};
+      row.forEach(function (h) { if (h) names[h] = 1; });
+      row.forEach(function (h) { if (h && SUBJ_ALIAS[h] && names[SUBJ_ALIAS[h]]) keep[h] = 1; });
       row.forEach(function (h, i) {
         if (h === '학년') col.grade = i; else if (h === '반') col.cls = i; else if (h === '번호') col.num = i;
         else if (h === '이름' || h === '성명') col.name = i; else if (h === '과목') col.long = i;
-        else if (h && !NOT_SUBJECT.test(h)) col.subj[i] = normSubj_(h);
+        else if (h && !NOT_SUBJECT.test(h)) col.subj[i] = normSubj_(h, keep);
       });
     }
   }
@@ -374,7 +387,7 @@ function parseListTab_(app) {
     if (!st) { st = by[key] = { grade: g, cls: c, num: nmb, name: nm, subjects: {} }; order.push(key); }
     else if (st.name !== nm) clash++;
     if (col.long !== undefined) {
-      var sj = normSubj_(x[col.long]); if (sj) { st.subjects[sj] = true; subjSeen[sj] = 1; }
+      var sj = normSubj_(x[col.long], known); if (sj) { st.subjects[sj] = true; subjSeen[sj] = 1; }
     } else Object.keys(col.subj).forEach(function (i) {
       var sj2 = col.subj[i];
       if (isMark_(x[i])) st.subjects[sj2] = true; else if (!(sj2 in st.subjects)) st.subjects[sj2] = false;

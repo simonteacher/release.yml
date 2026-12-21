@@ -896,10 +896,10 @@ const SUBJ_NORM = {
 function normalizeSubj(raw) {
   if (!raw) return null;
   var s = String(raw).replace(/\s+/g,'').replace(/\n/g,'');
-  if (SUBJ_NORM[s]) return SUBJ_NORM[s];
-  for (var cs=0; cs<chooCustomSubjects.length; cs++) {  // 추가학습 사용자 지정 과목(띄어쓰기 무시 정확 일치)
+  for (var cs=0; cs<chooCustomSubjects.length; cs++) {  // 추가학습 사용자 지정 과목이 먼저(예: 영어2를 따로 만든 경우)
     if (chooCustomSubjects[cs].replace(/\s+/g,'') === s) return chooCustomSubjects[cs];
   }
+  if (SUBJ_NORM[s]) return SUBJ_NORM[s];
   for (var alias in SUBJ_NORM) {
     if (s.indexOf(alias) >= 0 || alias.indexOf(s) >= 0) return SUBJ_NORM[alias];
   }
