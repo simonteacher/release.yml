@@ -228,6 +228,12 @@ table.gtbl td.gtbl-l{text-align:left;padding-left:10px}
 .gbc-hd{width:100%;border-collapse:collapse;margin-bottom:10px}
 .gbc-hd td{border:1px solid #111;padding:4px 8px;font-size:12px}
 .gbc-hd .sch{width:23%;text-align:center;font-weight:700;white-space:nowrap}
+.ghd{width:100%;border-collapse:collapse;border:3px double #111;margin-bottom:10px;table-layout:fixed}
+.ghd td{border:1px solid #111;padding:4px 6px;text-align:center;font-size:12.5px;white-space:nowrap}
+.ghd .sch{width:25%;padding:0 4px}
+.ghd .ttl{font-size:30px;font-weight:800;letter-spacing:12px;padding:8px 0 8px 12px;font-family:'Batang','Nanum Myeongjo',serif}
+.ghd .pub{width:17%;font-size:13px;line-height:1.7} .ghd .pub div:first-child{font-weight:700}
+.ghd .no{font-size:12px}
 .gbc-sch{position:relative;padding:10px 2px;min-height:70px;display:flex;flex-direction:column;align-items:center;justify-content:center}
 .gbc-logo{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);max-width:80%;max-height:100%;opacity:.3;pointer-events:none;object-fit:contain;z-index:0}
 .gbc-sname,.gbc-surl{position:relative;z-index:1} .gbc-sname{font-size:13px;font-weight:800} .gbc-surl{font-size:10px;font-weight:400;margin-top:3px;color:#333}
@@ -1723,9 +1729,30 @@ function applyGtongSubj(app) {
 }
 
 /* ── 학교 정보: 다른 학교용 배포판(webapp/배포판)에서는 비워지고, 처음 설정 때 입력한 학교 이름이 쓰입니다 ── */
-var SCHOOL_INFO = { name: '광주경신여자고등학교', url: 'http://gshin.gen.hs.kr', dept: '교육과정부', phone: '062) 605-4815', phoneBC: '☎ 062-000-0000', prevDate: '2026. 5. 8.' };
+var SCHOOL_INFO = { name: '광주경신여자고등학교', url: 'http://gshin.gen.hs.kr', dept: '교육과정부', phone: '062) 605-4815', phoneBC: '☎ 062-000-0000', prevDate: '2026. 5. 8.', tel: '605-4811', deptTel: '605-4815', docPrefix: '경신' };
 function schoolNm() {
   return SCHOOL_INFO.name || (typeof AUTH !== 'undefined' && AUTH.school) || (typeof Login !== 'undefined' && Login.school) || '○○고등학교';
+}
+/* 가정통신문 머리글(두 안내문 공통): 학교명·로고 | 가 정 통 신 문 | 발행일 / 대표전화 · 부서 전화 · 문서번호 */
+function gtongHeadDefaults() {
+  var t = new Date(), yr = t.getFullYear();
+  return {
+    pubDate: yr + '. ' + (t.getMonth() + 1) + '. ' + t.getDate() + '.',
+    telLabel: '대표전화', tel: SCHOOL_INFO.tel || '000-0000',
+    deptLabel: SCHOOL_INFO.dept || '교육과정부', deptTel: SCHOOL_INFO.deptTel || '000-0000',
+    docNo: (SCHOOL_INFO.docPrefix ? SCHOOL_INFO.docPrefix + ' ' : '') + yr + '-○○○호'
+  };
+}
+function gtongHeader(d) {
+  var h = gtongHeadDefaults(), v = function(k){ return esc2(d[k] != null ? d[k] : h[k]); };
+  return '<table class="ghd"><tr>' +
+    '<td class="sch" rowspan="2"><div class="gbc-sch">' + (GTONG_LOGO ? '<img class="gbc-logo" src="' + GTONG_LOGO + '" alt="">' : '') +
+      '<div class="gbc-sname" data-common="schoolName">' + esc2(d.schoolName) + '</div><div class="gbc-surl" data-common="schoolUrl">' + esc2(d.schoolUrl || SCHOOL_INFO.url || '') + '</div></div></td>' +
+    '<td class="ttl" colspan="4">가 정 통 신 문</td>' +
+    '<td class="pub"><div>발행일</div><div data-common="pubDate">' + v('pubDate') + '</div></td></tr>' +
+    '<tr><td class="k" data-common="telLabel">' + v('telLabel') + '</td><td class="v" data-common="tel">' + v('tel') + '</td>' +
+    '<td class="k" data-common="deptLabel">' + v('deptLabel') + '</td><td class="v" data-common="deptTel">' + v('deptTel') + '</td>' +
+    '<td class="no" data-common="docNo">' + v('docNo') + '</td></tr></table>';
 }
 function gtongDefaults(app) {
   var kind = GTONG_TYPE_LABEL[app];
@@ -1786,14 +1813,8 @@ function buildGtongPages(app, s, subs, idx) {
 
   var page1 =
     '<div class="gtong-page" contenteditable="true" spellcheck="false">' +
-      '<div class="gtong-hd1">' +
-        '<div class="logo">' +
-          (GTONG_LOGO ? '<img class="logo-bg" src="'+GTONG_LOGO+'">' : '') +
-          '<div class="sname" data-common="schoolName">'+esc2(d.schoolName)+'</div><div class="surl" data-common="schoolUrl">'+esc2(d.schoolUrl)+'</div>' +
-        '</div>' +
-        '<div class="ttl" data-common="title1">'+esc2(d.title1)+'</div>' +
-      '</div>' +
-      '<div class="gtong-sub1"><div data-common="dept">'+esc2(d.dept)+'</div><div data-common="phone">'+esc2(d.phone)+'</div></div>' +
+      gtongHeader(d) +
+      '<div class="gbc-title" data-common="title1">'+esc2(d.title1)+'</div>' +
       '<div class="gtong-body">' +
         '<p data-common="intro">'+esc2(d.intro)+'</p>' +
         '<p data-common="body1">'+esc2(d.body1)+'</p>' +
@@ -1924,9 +1945,7 @@ function buildGtongBC(app, s, idx) {
   }).join('');
   var page =
     '<div class="gtong-page gbc'+(rows.length >= 8 ? ' dense2' : rows.length >= 5 ? ' dense1' : '')+'" contenteditable="true" spellcheck="false">' +
-      '<table class="gbc-hd"><tr><td class="sch" rowspan="2"><div class="gbc-sch">'+(GTONG_LOGO ? '<img class="gbc-logo" src="'+GTONG_LOGO+'" alt="">' : '')+'<div class="gbc-sname" data-common="schoolName">'+esc2(d.schoolName)+'</div><div class="gbc-surl" data-common="schoolUrl">'+esc2(d.schoolUrl || SCHOOL_INFO.url || '')+'</div></div></td><td class="ttl" rowspan="2">가 정 통 신 문</td>' +
-        '<td class="k">교무실</td><td class="v" data-common="phone1">'+esc2(d.phone1)+'</td></tr>' +
-        '<tr><td class="k">행정실</td><td class="v" data-common="phone2">'+esc2(d.phone2)+'</td></tr></table>' +
+      gtongHeader(d) +
       '<div class="gbc-title" data-common="bcTitle">'+esc2(d.bcTitle)+'</div>' +
       '<div class="gbc-body">' + ['bc1','bc2','bc3','bc4','bc5','bc6','bc7'].map(function(k){ return '<p data-common="'+k+'">'+d[k]+'</p>'; }).join('') + '</div>' +
       '<div class="gbc-date" data-common="dateText">'+esc2(d.dateText)+'</div>' +
