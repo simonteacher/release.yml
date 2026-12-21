@@ -8,7 +8,7 @@
 
 ## 설치 (선생님용)
 
-1. [최신 버전 다운로드 페이지](https://github.com/simonteacher/release.yml/releases/latest)에서 최신 버전의 `AchievementGuidance-Setup-x.x.x.exe`를 내려받습니다.
+1. 우리 학교용 설치 파일(항상 최신 버전): https://github.com/simonteacher/release.yml/releases/latest/download/AchievementGuidance-Setup.exe
 2. 실행하면 바로 설치되고 바탕화면에 **최소성취수준보장지도** 아이콘이 생깁니다. 관리자 권한은 필요 없습니다.
 3. "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행**을 누릅니다(서명되지 않은 학교 자체 프로그램이라 뜨는 경고입니다).
 

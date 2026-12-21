@@ -102,7 +102,7 @@ jobs:
           # 다른 학교용 업데이트 정보 파일은 generic.yml (우리 학교용 latest.yml과 분리)
           if [ ! -f dist-generic/generic.yml ] && [ -f dist-generic/latest.yml ]; then mv dist-generic/latest.yml dist-generic/generic.yml; fi
           test -f dist/latest.yml && test -f dist-generic/generic.yml
-          test -f "dist/AchievementGuidance-Setup-$V.exe" && test -f dist-generic/ISU-Manager-Setup.exe
+          test -f dist/AchievementGuidance-Setup.exe && test -f dist-generic/ISU-Manager-Setup.exe
           gh release create "v$V" --title "$V" --notes-file build/release-notes.md \
-            "dist/AchievementGuidance-Setup-$V.exe" "dist/AchievementGuidance-Setup-$V.exe.blockmap" dist/latest.yml \
+            dist/AchievementGuidance-Setup.exe dist/AchievementGuidance-Setup.exe.blockmap dist/latest.yml \
             dist-generic/ISU-Manager-Setup.exe dist-generic/ISU-Manager-Setup.exe.blockmap dist-generic/generic.yml

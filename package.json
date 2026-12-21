@@ -39,7 +39,7 @@
       "createStartMenuShortcut": true,
       "shortcutName": "최소성취수준보장지도",
       "deleteAppDataOnUninstall": true,
-      "artifactName": "AchievementGuidance-Setup-${version}.${ext}"
+      "artifactName": "AchievementGuidance-Setup.${ext}"
     },
     "publish": [
       {
