@@ -324,12 +324,14 @@ var SUBJ_ALIAS = {
 };
 var NOT_SUBJECT = /^(학년|반|번호|이름|성명|학번|연번|순번|과목수|합계|비고|학적변동|편제|학점|학점당시수|구분|학생구분)$|출석률|성취|시수|기준|여부|사유/;
 function cleanSubj_(raw) { return String(raw == null ? '' : raw).replace(/_x000D_/g, '').replace(/\s+/g, ''); }
-/** 줄임말(예: 영어2 → 공통영어2)은 그 이름의 과목이 따로 없을 때만 바꿈.
+/** 줄임말(예: 영어2 → 공통영어2)은 1학년 학생이고, 그 이름의 과목이 따로 없을 때만 바꿈.
+    (공통국어·공통영어·통합사회·한국사 등은 1학년 과목. 2학년 ‘영어2’는 다른 과목)
     keep: 프로그램에 등록된 과목명과 이 탭 머리글에 그대로 적힌 과목명 → 그대로 둠 */
-function normSubj_(raw, keep) {
+function normSubj_(raw, keep, grade) {
   var s = cleanSubj_(raw);
   if (!s) return '';
   if (keep && keep[s]) return s;
+  if (grade && Number(grade) !== 1) return s;
   return SUBJ_ALIAS[s] || s;
 }
 function courseSubjects_() {
@@ -366,13 +368,12 @@ function parseListTab_(app) {
       row.forEach(function (h, i) {
         if (h === '학년') col.grade = i; else if (h === '반') col.cls = i; else if (h === '번호') col.num = i;
         else if (h === '이름' || h === '성명') col.name = i; else if (h === '과목') col.long = i;
-        else if (h && !NOT_SUBJECT.test(h)) col.subj[i] = normSubj_(h, keep);
+        else if (h && !NOT_SUBJECT.test(h)) col.subj[i] = { g1: normSubj_(h, keep, 1), other: normSubj_(h, keep, 2) };
       });
     }
   }
   if (hr < 0) { res.problems.push('‘' + name + '’ 탭에서 반·번호·이름 머리글을 찾지 못했습니다. 첫 줄에 학년 | 반 | 번호 | 이름 | 과목… 을 적어 주세요.'); return res; }
   var by = {}, order = [], skipped = 0, noGrade = col.grade === undefined, clash = 0, lastCls = '', lastGrade = '', subjSeen = {};
-  Object.keys(col.subj).forEach(function (i) { subjSeen[col.subj[i]] = 1; });
   for (var k = hr + 1; k < v.length; k++) {
     var x = v[k], nm = String(x[col.name] || '').trim();
     var clsRaw = String(x[col.cls] || '').trim(); if (clsRaw) lastCls = clsRaw; else if (nm) clsRaw = lastCls;     // 병합된 반 칸
@@ -387,9 +388,10 @@ function parseListTab_(app) {
     if (!st) { st = by[key] = { grade: g, cls: c, num: nmb, name: nm, subjects: {} }; order.push(key); }
     else if (st.name !== nm) clash++;
     if (col.long !== undefined) {
-      var sj = normSubj_(x[col.long], known); if (sj) { st.subjects[sj] = true; subjSeen[sj] = 1; }
+      var sj = normSubj_(x[col.long], known, g); if (sj) { st.subjects[sj] = true; subjSeen[sj] = 1; }
     } else Object.keys(col.subj).forEach(function (i) {
-      var sj2 = col.subj[i];
+      var sj2 = g === 1 ? col.subj[i].g1 : col.subj[i].other;
+      subjSeen[sj2] = 1;
       if (isMark_(x[i])) st.subjects[sj2] = true; else if (!(sj2 in st.subjects)) st.subjects[sj2] = false;
     });
   }
