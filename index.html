@@ -1962,6 +1962,30 @@ function buildGtongBC(app, s, idx) {
   return '<div class="gtong-set" data-uid="'+uid+'"><div class="gtong-set-label">'+esc2(s.grade)+'학년 '+esc2(s.cls)+'반 '+esc2(s.num)+'번 '+esc2(s.name)+'</div>' + page + '</div>';
 }
 
+/* 가정통신문 1장 맞춤: A4(210×297mm)를 넘는 장은 글자를 필요한 만큼만 줄여 한 장에 맞춤 */
+function fitGtongPages(root) {
+  if (!root) return;
+  var A4 = 296 * 96 / 25.4;   // 297mm에서 1mm 여유
+  root.querySelectorAll('.gtong-page').forEach(function(p){
+    var apply = function(m){ p.style.zoom = m === 1 ? '' : m; p.style.width = (210 / m) + 'mm'; p.style.minHeight = (296 / m) + 'mm'; p.style.height = ''; };
+    apply(1);
+    if (!p.getBoundingClientRect().height) return;   // 화면에 안 보이면 건너뜀
+    var fit = 1;
+    if (p.getBoundingClientRect().height > A4 + 0.5) {
+      var lo = 0.5, hi = 1;
+      for (var k = 0; k < 7; k++) { var m = (lo + hi) / 2; apply(m); if (p.getBoundingClientRect().height <= A4 + 0.5) lo = m; else hi = m; }
+      fit = lo; apply(fit);
+    }
+    p.style.height = (296 / fit) + 'mm';   // 인쇄할 때 정확히 한 장
+    p.setAttribute('data-fit', fit.toFixed(3));
+  });
+}
+function watchGtongFit(wrap) {
+  if (!wrap || wrap.__fitWatch) return;
+  wrap.__fitWatch = true;
+  var tmr = null;
+  wrap.addEventListener('input', function(){ clearTimeout(tmr); tmr = setTimeout(function(){ fitGtongPages(wrap); }, 400); });
+}
 function renderGtong(app) {
   var st = STATE[app];
   var wrap = document.getElementById(app+'-gtong-wrap');
@@ -1977,6 +2001,8 @@ function renderGtong(app) {
     html += buildGtongPages(app, s, subs, idx);
   });
   wrap.innerHTML = html;
+  watchGtongFit(wrap);
+  requestAnimationFrame(function(){ fitGtongPages(wrap); });
 }
 
 function applyGtongCommon(app) {
@@ -2041,6 +2067,7 @@ function applyGtongCommon(app) {
     applySubj(set);
   });
   showToastMsg(app, '공통 항목이 전체 '+sets.length+'세트에 적용되었습니다.');
+  fitGtongPages(wrap);
 }
 
 function showToastMsg(app, msg) {
@@ -2222,6 +2249,7 @@ function doPrint(app, tab, mode) {
   var title   = kind + ' ' + tabName + ' (' + sem + '학기)';
   var isAttend = (tab === 'attend');
   var isGtong  = (tab === 'gtong');
+  if (isGtong) fitGtongPages(document.getElementById(app + '-gtong-wrap'));   // 인쇄 전에 한 장 맞춤 다시 확인
 
   // 출석부: select/input 현재값을 data 속성으로 복사
   var content = el.cloneNode(true);
@@ -2268,7 +2296,7 @@ function doPrint(app, tab, mode) {
     '@media print{' +
     'body>*:not(#__print_overlay__){display:none!important}' +
     '#__print_overlay__{display:block!important;position:static!important;padding:0!important;overflow:visible!important}' +
-    '@page{size:' + (isAttend ? landscape : portrait) + ';margin:10mm}' +
+    '@page{size:' + (isAttend ? landscape : portrait) + ';margin:' + (isGtong ? '0' : '10mm') + '}' +
     /* 공통 */
     'table.mtbl,table.rtbl,table.clstbl{width:100%!important;border-collapse:collapse;font-size:9pt}' +
     'table.mtbl thead th,table.rtbl thead th,table.clstbl thead th{font-size:8.5pt;padding:4px 3px;white-space:normal!important;position:static!important}' +
@@ -2299,7 +2327,7 @@ function doPrint(app, tab, mode) {
       '.gtong-wrap{padding:0!important;background:#fff!important;gap:0!important;min-height:auto!important;width:100%!important;align-items:stretch!important}' +
       '.gtong-set{gap:0!important;width:100%!important;align-items:stretch!important}' +
       '.gtong-set-label{display:none!important}' +
-      '.gtong-page{box-shadow:none!important;width:100%!important;min-height:auto!important;margin:0!important;padding:8mm 6mm!important;page-break-after:always!important;page-break-inside:avoid!important;box-sizing:border-box!important}' +
+      '.gtong-page{box-shadow:none!important;margin:0!important;overflow:hidden!important;page-break-after:always!important;break-after:page!important;page-break-inside:avoid!important;box-sizing:border-box!important}' +
       '.gtong-wrap>.gtong-set:last-child .gtong-page:last-child{page-break-after:auto!important}'
     : '') +
     /* 숨김 */
