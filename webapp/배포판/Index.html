@@ -207,8 +207,9 @@ table.gtbl td.gtbl-l{text-align:left;padding-left:10px}
 .gbc-hd{width:100%;border-collapse:collapse;margin-bottom:10px}
 .gbc-hd td{border:1px solid #111;padding:4px 8px;font-size:12px}
 .gbc-hd .sch{width:23%;text-align:center;font-weight:700;white-space:nowrap}
-.gbc-sch{display:flex;align-items:center;justify-content:center;gap:7px}
-.gbc-logo{height:36px;max-width:52px;object-fit:contain;flex-shrink:0}
+.gbc-sch{position:relative;padding:10px 2px;min-height:70px;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.gbc-logo{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);max-width:80%;max-height:100%;opacity:.3;pointer-events:none;object-fit:contain;z-index:0}
+.gbc-sname,.gbc-surl{position:relative;z-index:1} .gbc-sname{font-size:13px;font-weight:800} .gbc-surl{font-size:10px;font-weight:400;margin-top:3px;color:#333}
 .gbc-hd .ttl{text-align:center;font-size:24px;font-weight:800;letter-spacing:2px}
 .gbc-hd .k{width:10%;text-align:center}
 .gbc-hd .v{width:20%;text-align:right;white-space:nowrap}
@@ -1902,7 +1903,7 @@ function buildGtongBC(app, s, idx) {
   }).join('');
   var page =
     '<div class="gtong-page gbc'+(rows.length >= 8 ? ' dense2' : rows.length >= 5 ? ' dense1' : '')+'" contenteditable="true" spellcheck="false">' +
-      '<table class="gbc-hd"><tr><td class="sch" rowspan="2"><div class="gbc-sch">'+(GTONG_LOGO ? '<img class="gbc-logo" src="'+GTONG_LOGO+'" alt="">' : '')+'<span data-common="schoolName">'+esc2(d.schoolName)+'</span></div></td><td class="ttl" rowspan="2">가 정 통 신 문</td>' +
+      '<table class="gbc-hd"><tr><td class="sch" rowspan="2"><div class="gbc-sch">'+(GTONG_LOGO ? '<img class="gbc-logo" src="'+GTONG_LOGO+'" alt="">' : '')+'<div class="gbc-sname" data-common="schoolName">'+esc2(d.schoolName)+'</div><div class="gbc-surl" data-common="schoolUrl">'+esc2(d.schoolUrl || SCHOOL_INFO.url || '')+'</div></div></td><td class="ttl" rowspan="2">가 정 통 신 문</td>' +
         '<td class="k">교무실</td><td class="v" data-common="phone1">'+esc2(d.phone1)+'</td></tr>' +
         '<tr><td class="k">행정실</td><td class="v" data-common="phone2">'+esc2(d.phone2)+'</td></tr></table>' +
       '<div class="gbc-title" data-common="bcTitle">'+esc2(d.bcTitle)+'</div>' +
