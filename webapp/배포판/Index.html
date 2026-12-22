@@ -337,6 +337,9 @@ table.atbl th,table.atbl td{border:1px solid #d5dae2;padding:0;text-align:center
 #dl-menu button{display:flex;flex-direction:column;align-items:flex-start;gap:1px;border:0;background:none;text-align:left;padding:9px 12px;border-radius:8px;cursor:pointer;font:inherit;color:var(--ink,#1c2433)}
 #dl-menu button b{font-size:13.5px}#dl-menu button small{font-size:11.5px;color:var(--ink-3,#667085)}
 #dl-menu button:hover,#dl-menu button:focus-visible{background:var(--pc-soft,#efeaf9);outline:none}
+.gl-title{font-weight:800;font-size:13.5px;margin:14px 0 6px;color:var(--ink,#1c2433)} .gl-title span{font-weight:600;color:var(--ink-3,#667085);font-size:12px;margin-left:4px}
+.gltbl{border-collapse:collapse;min-width:640px;font-size:13px;background:#fff} .gltbl th,.gltbl td{border:1px solid var(--line,#dde3ec);padding:5px 10px;text-align:center}
+.gltbl th{background:var(--surface-2,#f4f5f7);font-weight:700} .gltbl td.nm{font-weight:700} .gltbl td.sj{text-align:left;white-space:normal;max-width:620px}
 .emo-cut{color:#b45309;font-weight:700;font-size:11px}
 .isu-mbar{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 6px}
 .isu-mstat{font-size:12px;padding:4px 9px;border-radius:999px;background:var(--pc-soft);color:var(--pc-ink)}
@@ -1601,7 +1604,67 @@ function renderStats(app) {
   document.getElementById(app+'-stats-wrap').innerHTML=
     '<div class="sec-title">과목별 선정 인원</div><div class="sgrid">'+sg+'</div>'+
     '<div class="sec-title">학년·반별 선정 인원</div>'+
-    '<div style="overflow-x:auto"><table class="clstbl"><thead><tr>'+hdr1+'</tr><tr>'+hdr2+'</tr></thead><tbody>'+totalRow+selRow+subjRows+'</tbody></table></div>';
+    '<div style="overflow-x:auto"><table class="clstbl"><thead><tr>'+hdr1+'</tr><tr>'+hdr2+'</tr></thead><tbody>'+totalRow+selRow+subjRows+'</tbody></table></div>' +
+    (app === 'boch' || app === 'choo' ? gradeListHtml() : '');
+  // 보충·추가 중 한쪽이 바뀌면 다른 쪽 통계의 학년별 명단도 다시 그림
+  if (app === 'boch' || app === 'choo') {
+    var other = app === 'boch' ? 'choo' : 'boch', ow = document.getElementById(other + '-stats-wrap');
+    var box = ow && ow.querySelector('.gl-box');
+    if (box) box.outerHTML = gradeListHtml();
+  }
+}
+
+/* ── 학년별 보충·추가학습 학생 명단 (학교 양식: 반·번호·이름·대상과목·과목숫자, 학년마다 한 시트) ── */
+function gradeListData() {
+  var order = {}, n = 0, by = {};
+  ['boch', 'choo'].forEach(function(app){ getSubjects(app, STATE[app].sem).forEach(function(k){ if (!(k in order)) order[k] = n++; }); });
+  ['boch', 'choo'].forEach(function(app){
+    (STATE[app].students || []).forEach(function(s){
+      var ks = Object.keys(s.subjects || {}).filter(function(k){ return s.subjects[k] === true; });
+      if (!ks.length) return;
+      var key = [s.grade, s.cls, s.num, s.name].join('|');
+      var o = by[key] || (by[key] = { grade: +s.grade || 0, cls: s.cls, num: s.num, name: s.name, subj: {}, boch: false, choo: false });
+      o[app] = true;
+      ks.forEach(function(k){ if (!o.subj[k]) o.subj[k] = gtongCredits(app, k) || ''; if (!(k in order)) order[k] = n++; });
+    });
+  });
+  var grades = {};
+  Object.keys(by).forEach(function(key){ var o = by[key]; (grades[o.grade] = grades[o.grade] || []).push(o); });
+  return Object.keys(grades).map(Number).sort(function(a, b){ return a - b; }).map(function(g){
+    var rows = grades[g].sort(function(a, b){ return (+a.cls - +b.cls) || (+a.num - +b.num) || String(a.cls).localeCompare(String(b.cls)); });
+    var hasB = rows.some(function(r){ return r.boch; }), hasC = rows.some(function(r){ return r.choo; });
+    return {
+      grade: g, sheet: (g ? g + '학년 ' : '') + (hasB && hasC ? '보충&추가학습지도' : hasB ? '보충지도' : '추가학습지도') + ' 학생 명단',
+      rows: rows.map(function(r){
+        var ks = Object.keys(r.subj).sort(function(a, b){ return order[a] - order[b]; });
+        return [r.cls, r.num, r.name, ks.map(function(k){ return k + (r.subj[k] ? '(' + r.subj[k] + ')' : ''); }).join(', '), ks.length];
+      })
+    };
+  });
+}
+function gradeListHtml() {
+  var d = gradeListData();
+  var h = '<div class="gl-box"><div class="sec-title" style="display:flex;align-items:center;justify-content:space-between;gap:10px">학년별 보충·추가학습 학생 명단' +
+    '<button class="btn btn-green btn-sm" onclick="exportGradeListXlsx()">⬇ 학년별 명단 엑셀</button></div>';
+  if (!d.length) return h + '<div class="empty-sub" style="padding:10px 0">보충지도·추가학습 대상 학생이 없습니다.</div></div>';
+  d.forEach(function(g){
+    h += '<div class="gl-title">' + esc2(g.sheet) + ' <span>' + g.rows.length + '명</span></div>' +
+      '<div style="overflow-x:auto"><table class="gltbl"><thead><tr><th>반</th><th>번호</th><th>이름</th><th>대상과목</th><th>과목숫자</th></tr></thead><tbody>' +
+      g.rows.map(function(r){ return '<tr><td>' + esc2(r[0]) + '</td><td>' + esc2(r[1]) + '</td><td class="nm">' + esc2(r[2]) + '</td><td class="sj">' + esc2(r[3]) + '</td><td>' + r[4] + '</td></tr>'; }).join('') +
+      '</tbody></table></div>';
+  });
+  return h + '</div>';
+}
+function exportGradeListXlsx() {
+  var d = gradeListData();
+  if (!d.length) { alert('보충지도·추가학습 대상 학생이 없습니다.'); return; }
+  var wb = XLSX.utils.book_new(), num = function(v){ var x = Number(v); return v !== '' && isFinite(x) ? x : v; };
+  d.forEach(function(g){
+    var ws = XLSX.utils.aoa_to_sheet([['반', '번호', '이름', '대상과목', '과목숫자']].concat(g.rows.map(function(r){ return [num(r[0]), num(r[1]), r[2], r[3], r[4]]; })));
+    ws['!cols'] = [{ wch: 6 }, { wch: 6 }, { wch: 10 }, { wch: 80 }, { wch: 9 }];
+    XLSX.utils.book_append_sheet(wb, ws, g.sheet.slice(0, 31));
+  });
+  saveXlsx(wb, new Date().getFullYear() + '학년도_' + STATE.boch.sem + '학기_보충지도추가학습_학생_명단.xlsx');
 }
 
 /* ── 가정통신문 ── */
