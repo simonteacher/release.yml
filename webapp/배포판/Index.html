@@ -340,6 +340,7 @@ table.atbl th,table.atbl td{border:1px solid #d5dae2;padding:0;text-align:center
 .gl-title{font-weight:800;font-size:13.5px;margin:14px 0 6px;color:var(--ink,#1c2433)} .gl-title span{font-weight:600;color:var(--ink-3,#667085);font-size:12px;margin-left:4px}
 .gltbl{border-collapse:collapse;min-width:640px;font-size:13px;background:#fff} .gltbl th,.gltbl td{border:1px solid var(--line,#dde3ec);padding:5px 10px;text-align:center}
 .gltbl th{background:var(--surface-2,#f4f5f7);font-weight:700} .gltbl td.nm{font-weight:700} .gltbl td.sj{text-align:left;white-space:normal;max-width:620px}
+.umtbl{min-width:860px} .umtbl td.sj{text-align:center;max-width:340px} .umtbl tr.gsep td{border-top:2px solid #333}
 .emo-cut{color:#b45309;font-weight:700;font-size:11px}
 .isu-mbar{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 6px}
 .isu-mstat{font-size:12px;padding:4px 9px;border-radius:999px;background:var(--pc-soft);color:var(--pc-ink)}
@@ -1609,7 +1610,8 @@ function renderStats(app) {
   // 보충·추가 중 한쪽이 바뀌면 다른 쪽 통계의 학년별 명단도 다시 그림
   if (app === 'boch' || app === 'choo') {
     var other = app === 'boch' ? 'choo' : 'boch', ow = document.getElementById(other + '-stats-wrap');
-    var box = ow && ow.querySelector('.gl-box');
+    var box = ow && ow.querySelector('.gl-box:not(.gl-unmet)'), um = ow && ow.querySelector('.gl-unmet');
+    if (um) um.remove();
     if (box) box.outerHTML = gradeListHtml();
   }
 }
@@ -1653,7 +1655,72 @@ function gradeListHtml() {
       g.rows.map(function(r){ return '<tr><td>' + esc2(r[0]) + '</td><td>' + esc2(r[1]) + '</td><td class="nm">' + esc2(r[2]) + '</td><td class="sj">' + esc2(r[3]) + '</td><td>' + r[4] + '</td></tr>'; }).join('') +
       '</tbody></table></div>';
   });
-  return h + '</div>';
+  return h + '</div>' + unmetHtml();
+}
+
+/* ── 미도달 학생 명단: 학업성취도 미도달(보충지도) · 출석률 미도달(추가학습), 학년·반 셀 병합 ── */
+function unmetData() {
+  var order = {}, n = 0, by = {};
+  ['boch', 'choo'].forEach(function(app){ getSubjects(app, STATE[app].sem).forEach(function(k){ if (!(k in order)) order[k] = n++; }); });
+  ['boch', 'choo'].forEach(function(app){
+    (STATE[app].students || []).forEach(function(s){
+      var ks = Object.keys(s.subjects || {}).filter(function(k){ return s.subjects[k] === true; });
+      if (!ks.length) return;
+      var key = [s.grade, s.cls, s.num, s.name].join('|');
+      var o = by[key] || (by[key] = { grade: +s.grade || 0, cls: s.cls, num: s.num, name: s.name, boch: [], choo: [] });
+      ks.forEach(function(k){ if (o[app].indexOf(k) < 0) o[app].push(k); if (!(k in order)) order[k] = n++; });
+    });
+  });
+  var sortK = function(a, b){ return order[a] - order[b]; };
+  return Object.keys(by).map(function(k){ return by[k]; }).sort(function(a, b){
+    return (a.grade - b.grade) || (+a.cls - +b.cls) || String(a.cls).localeCompare(String(b.cls)) || (+a.num - +b.num);
+  }).map(function(o){
+    o.boch.sort(sortK); o.choo.sort(sortK);
+    var u = {}; o.boch.concat(o.choo).forEach(function(k){ u[k] = 1; });
+    return { grade: o.grade, cls: o.cls, num: o.num, name: o.name, acad: o.boch.join(', '), att: o.choo.join(', '), cnt: Object.keys(u).length };
+  });
+}
+function unmetSpans(rows) {   // 학년·반 병합 크기: [학년span, 반span] (0이면 위 셀에 합쳐짐)
+  return rows.map(function(r, i){
+    var g = 0, c = 0;
+    if (!i || rows[i-1].grade !== r.grade) { g = 1; while (rows[i+g] && rows[i+g].grade === r.grade) g++; }
+    if (g || rows[i-1].cls !== r.cls) { c = 1; while (rows[i+c] && rows[i+c].grade === r.grade && rows[i+c].cls === r.cls) c++; }
+    return [g, c];
+  });
+}
+function unmetHtml() {
+  var rows = unmetData(), sp = unmetSpans(rows);
+  var h = '<div class="gl-box gl-unmet"><div class="sec-title" style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:22px">미도달 학생 명단' +
+    '<button class="btn btn-green btn-sm" onclick="exportUnmetXlsx()">⬇ 미도달 명단 엑셀</button></div>';
+  if (!rows.length) return h + '<div class="empty-sub" style="padding:10px 0">미도달 학생이 없습니다.</div></div>';
+  h += '<div style="overflow-x:auto"><table class="gltbl umtbl"><thead><tr><th rowspan="2">학년</th><th rowspan="2">반</th><th rowspan="2">번호</th><th rowspan="2">이름</th>' +
+    '<th colspan="2">미도달 유형</th><th rowspan="2">미도달 과목수</th></tr><tr><th>학업성취도 미도달</th><th>출석률 미도달</th></tr></thead><tbody>';
+  rows.forEach(function(r, i){
+    h += '<tr' + (sp[i][0] && i ? ' class="gsep"' : '') + '>' +
+      (sp[i][0] ? '<td rowspan="' + sp[i][0] + '">' + esc2(r.grade || '') + '</td>' : '') +
+      (sp[i][1] ? '<td rowspan="' + sp[i][1] + '">' + esc2(r.cls) + '</td>' : '') +
+      '<td>' + esc2(r.num) + '</td><td class="nm">' + esc2(r.name) + '</td><td class="sj">' + esc2(r.acad) + '</td><td class="sj">' + esc2(r.att) + '</td><td>' + r.cnt + '</td></tr>';
+  });
+  return h + '</tbody></table></div></div>';
+}
+function exportUnmetXlsx() {
+  var rows = unmetData();
+  if (!rows.length) { alert('미도달 학생이 없습니다.'); return; }
+  var num = function(v){ var x = Number(v); return v !== '' && isFinite(x) ? x : v; };
+  var aoa = [['학년', '반', '번호', '이름', '미도달 유형', '', '미도달 과목수'], ['', '', '', '', '학업성취도 미도달', '출석률 미도달', '']]
+    .concat(rows.map(function(r){ return [r.grade || '', num(r.cls), num(r.num), r.name, r.acad, r.att, r.cnt]; }));
+  var ws = XLSX.utils.aoa_to_sheet(aoa), m = [];
+  [0, 1, 2, 3, 6].forEach(function(c){ m.push({ s: { r: 0, c: c }, e: { r: 1, c: c } }); });
+  m.push({ s: { r: 0, c: 4 }, e: { r: 0, c: 5 } });
+  unmetSpans(rows).forEach(function(sp, i){
+    if (sp[0] > 1) m.push({ s: { r: i + 2, c: 0 }, e: { r: i + 1 + sp[0], c: 0 } });
+    if (sp[1] > 1) m.push({ s: { r: i + 2, c: 1 }, e: { r: i + 1 + sp[1], c: 1 } });
+  });
+  ws['!merges'] = m;
+  ws['!cols'] = [{ wch: 6 }, { wch: 5 }, { wch: 6 }, { wch: 10 }, { wch: 40 }, { wch: 55 }, { wch: 13 }];
+  var wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, '미도달 학생 명단');
+  saveXlsx(wb, new Date().getFullYear() + '학년도_' + STATE.boch.sem + '학기_미도달_학생_명단.xlsx');
 }
 function exportGradeListXlsx() {
   var d = gradeListData();
