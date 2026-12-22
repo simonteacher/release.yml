@@ -1742,6 +1742,20 @@ function exportSubjListXlsx() {
   var sum = XLSX.utils.aoa_to_sheet([['학년', '과목', '학점', '보충지도', '추가학습', '계']].concat(d.map(function(g){ return [g.grade || '', g.subj, num(g.cr), g.nB, g.nC, g.rows.length]; })));
   sum['!cols'] = [{ wch: 6 }, { wch: 22 }, { wch: 6 }, { wch: 9 }, { wch: 9 }, { wch: 6 }];
   XLSX.utils.book_append_sheet(wb, sum, '교과별 요약');
+  // 모든 교과 통합: 학년·과목·학점은 과목 단위로 셀 병합
+  var all = [['학년', '과목', '학점', '반', '번호', '이름', '구분']], mg = [], gStart = 1, prevG = null;
+  d.forEach(function(g){
+    var r0 = all.length;
+    g.rows.forEach(function(r){ all.push([g.grade || '', g.subj, num(g.cr), num(r.cls), num(r.num), r.name, r.type === 'boch' ? '보충지도' : '추가학습']); });
+    if (g.rows.length > 1) [1, 2].forEach(function(c){ mg.push({ s: { r: r0, c: c }, e: { r: all.length - 1, c: c } }); });
+    if (prevG !== null && prevG !== g.grade) { if (r0 - 1 > gStart) mg.push({ s: { r: gStart, c: 0 }, e: { r: r0 - 1, c: 0 } }); gStart = r0; }
+    prevG = g.grade;
+  });
+  if (all.length - 1 > gStart) mg.push({ s: { r: gStart, c: 0 }, e: { r: all.length - 1, c: 0 } });
+  var wsAll = XLSX.utils.aoa_to_sheet(all);
+  wsAll['!merges'] = mg;
+  wsAll['!cols'] = [{ wch: 6 }, { wch: 22 }, { wch: 6 }, { wch: 5 }, { wch: 6 }, { wch: 10 }, { wch: 10 }];
+  XLSX.utils.book_append_sheet(wb, wsAll, '교과별 통합');
   d.forEach(function(g){
     var ws = XLSX.utils.aoa_to_sheet([[(g.grade ? g.grade + '학년 ' : '') + g.subj + (g.cr ? '(' + g.cr + '학점)' : '') + ' 보충·추가학습 대상 학생'], ['반', '번호', '이름', '구분']]
       .concat(g.rows.map(function(r){ return [num(r.cls), num(r.num), r.name, r.type === 'boch' ? '보충지도' : '추가학습']; })));
