@@ -359,6 +359,15 @@ table.atbl th,table.atbl td{border:1px solid #d5dae2;padding:0;text-align:center
 #dl-menu button b{font-size:13.5px}#dl-menu button small{font-size:11.5px;color:var(--ink-3,#667085)}
 #dl-menu button:hover,#dl-menu button:focus-visible{background:var(--pc-soft,#efeaf9);outline:none}
 .boch-move-note{margin:4px 0 10px;padding:8px 12px;border-radius:8px;background:#eef6ff;border:1px solid #cfe2fb;color:#1d4f91;font-size:12.5px}
+.gl-seg{display:inline-flex;border:1px solid var(--line,#dde3ec);border-radius:8px;overflow:hidden;font-size:12.5px}
+.gl-seg button{border:0;background:#fff;padding:4px 12px;cursor:pointer;color:var(--ink-3,#667085);font-weight:600;font-family:inherit}
+.gl-seg button.on{background:#1d4f91;color:#fff} .gl-seg button:focus-visible{outline:2px solid #1d4f91;outline-offset:-2px}
+.gl-hint{font-size:12px;color:var(--ink-3,#667085);margin:2px 0 10px}
+.sl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;align-items:start}
+.sl-card{border:1px solid var(--line,#dde3ec);border-radius:10px;background:#fff;overflow:hidden}
+.sl-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:8px 12px;background:var(--surface-2,#f4f5f7);border-bottom:1px solid var(--line,#dde3ec);font-size:13.5px}
+.sl-head span{font-size:12px;color:var(--ink-3,#667085);white-space:nowrap}
+.gltbl.sltbl{min-width:0;width:100%;font-size:12.5px} .gltbl.sltbl th,.gltbl.sltbl td{border-left:0;border-right:0;padding:4px 8px} .sltbl td.ty.boch{color:#b42318;font-weight:700} .sltbl td.ty.choo{color:#1d4f91;font-weight:700}
 .gl-title{font-weight:800;font-size:13.5px;margin:14px 0 6px;color:var(--ink,#1c2433)} .gl-title span{font-weight:600;color:var(--ink-3,#667085);font-size:12px;margin-left:4px}
 .gltbl{border-collapse:collapse;min-width:640px;font-size:13px;background:#fff} .gltbl th,.gltbl td{border:1px solid var(--line,#dde3ec);padding:5px 10px;text-align:center}
 .gltbl th{background:var(--surface-2,#f4f5f7);font-weight:700} .gltbl td.nm{font-weight:700} .gltbl td.sj{text-align:left;white-space:normal;max-width:620px}
@@ -1683,10 +1692,77 @@ function gradeListData() {
     };
   });
 }
+var GL_MODE = 'student';
+function setGlMode(m) {
+  GL_MODE = m;
+  ['boch', 'choo'].forEach(function(app){
+    var w = document.getElementById(app + '-stats-wrap'), box = w && w.querySelector('.gl-box:not(.gl-unmet)'), um = w && w.querySelector('.gl-unmet');
+    if (um) um.remove();
+    if (box) box.outerHTML = gradeListHtml();
+  });
+}
+/* 교과별: 학년·과목마다 대상 학생(같은 과목 보충·추가 중복이면 보충지도) */
+function subjListData() {
+  var order = {}, n = 0, by = {};
+  ['boch', 'choo'].forEach(function(app){ getSubjects(app, STATE[app].sem).forEach(function(k){ if (!(k in order)) order[k] = n++; }); });
+  ['boch', 'choo'].forEach(function(app){
+    (STATE[app].students || []).forEach(function(s){
+      Object.keys(s.subjects || {}).forEach(function(k){
+        if (s.subjects[k] !== true) return;
+        if (!(k in order)) order[k] = n++;
+        var gk = (+s.grade || 0) + '|' + k, g = by[gk] || (by[gk] = { grade: +s.grade || 0, subj: k, cr: '', st: {} });
+        if (!g.cr) g.cr = gtongCredits(app, k) || '';
+        var sk = [s.cls, s.num, s.name].join('|'), o = g.st[sk];
+        if (!o) g.st[sk] = { cls: s.cls, num: s.num, name: s.name, type: app };
+        else if (app === 'boch') o.type = 'boch';
+      });
+    });
+  });
+  return Object.keys(by).map(function(k){ return by[k]; }).sort(function(a, b){ return (a.grade - b.grade) || (order[a.subj] - order[b.subj]); }).map(function(g){
+    var rows = Object.keys(g.st).map(function(k){ return g.st[k]; }).sort(function(a, b){ return (+a.cls - +b.cls) || (+a.num - +b.num); });
+    return { grade: g.grade, subj: g.subj, cr: g.cr, rows: rows,
+      nB: rows.filter(function(r){ return r.type === 'boch'; }).length, nC: rows.filter(function(r){ return r.type === 'choo'; }).length };
+  });
+}
+function subjListHtml() {
+  var d = subjListData();
+  if (!d.length) return '<div class="empty-sub" style="padding:10px 0">보충지도·추가학습 대상 학생이 없습니다.</div>';
+  return '<p class="gl-hint">같은 과목에 보충지도·추가학습이 함께 걸린 학생은 보충지도로 표시합니다.</p><div class="sl-grid">' + d.map(function(g){
+    return '<div class="sl-card"><div class="sl-head"><b>' + (g.grade ? g.grade + '학년 · ' : '') + esc2(g.subj) + (g.cr ? '(' + g.cr + ')' : '') + '</b>' +
+      '<span>' + (g.nB ? '보충 ' + g.nB : '') + (g.nB && g.nC ? ' · ' : '') + (g.nC ? '추가 ' + g.nC : '') + ' · 계 ' + g.rows.length + '명</span></div>' +
+      '<table class="gltbl sltbl"><thead><tr><th>반</th><th>번호</th><th>이름</th><th>구분</th></tr></thead><tbody>' +
+      g.rows.map(function(r){ return '<tr><td>' + esc2(r.cls) + '</td><td>' + esc2(r.num) + '</td><td class="nm">' + esc2(r.name) + '</td><td class="ty ' + r.type + '">' + (r.type === 'boch' ? '보충지도' : '추가학습') + '</td></tr>'; }).join('') +
+      '</tbody></table></div>';
+  }).join('') + '</div>';
+}
+function exportSubjListXlsx() {
+  var d = subjListData();
+  if (!d.length) { alert('보충지도·추가학습 대상 학생이 없습니다.'); return; }
+  var wb = XLSX.utils.book_new(), used = {}, num = function(v){ var x = Number(v); return v !== '' && isFinite(x) ? x : v; };
+  var sum = XLSX.utils.aoa_to_sheet([['학년', '과목', '학점', '보충지도', '추가학습', '계']].concat(d.map(function(g){ return [g.grade || '', g.subj, num(g.cr), g.nB, g.nC, g.rows.length]; })));
+  sum['!cols'] = [{ wch: 6 }, { wch: 22 }, { wch: 6 }, { wch: 9 }, { wch: 9 }, { wch: 6 }];
+  XLSX.utils.book_append_sheet(wb, sum, '교과별 요약');
+  d.forEach(function(g){
+    var ws = XLSX.utils.aoa_to_sheet([[(g.grade ? g.grade + '학년 ' : '') + g.subj + (g.cr ? '(' + g.cr + '학점)' : '') + ' 보충·추가학습 대상 학생'], ['반', '번호', '이름', '구분']]
+      .concat(g.rows.map(function(r){ return [num(r.cls), num(r.num), r.name, r.type === 'boch' ? '보충지도' : '추가학습']; })));
+    ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 3 } }];
+    ws['!cols'] = [{ wch: 6 }, { wch: 6 }, { wch: 10 }, { wch: 10 }];
+    var nm = ((g.grade ? g.grade + '학년 ' : '') + g.subj).replace(/[\[\]:*?\/\\]/g, '').slice(0, 28), base = nm, k = 2;
+    while (used[nm]) nm = base.slice(0, 26) + '_' + (k++);
+    used[nm] = 1;
+    XLSX.utils.book_append_sheet(wb, ws, nm);
+  });
+  saveXlsx(wb, new Date().getFullYear() + '학년도_' + STATE.boch.sem + '학기_교과별_보충추가학습_학생_명단.xlsx');
+}
 function gradeListHtml() {
-  var d = gradeListData();
-  var h = '<div class="gl-box"><div class="sec-title" style="display:flex;align-items:center;justify-content:space-between;gap:10px">학년별 보충·추가학습 학생 명단' +
-    '<button class="btn btn-green btn-sm" onclick="exportGradeListXlsx()">⬇ 학년별 명단 엑셀</button></div>';
+  var d = gradeListData(), sub = GL_MODE === 'subject';
+  var h = '<div class="gl-box"><div class="sec-title" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">' +
+    '<span style="display:flex;align-items:center;gap:10px">' + (sub ? '교과별' : '학년별') + ' 보충·추가학습 학생 명단' +
+    '<span class="gl-seg" role="tablist"><button role="tab" aria-selected="' + !sub + '" class="' + (sub ? '' : 'on') + '" onclick="setGlMode(\'student\')">학생별</button>' +
+    '<button role="tab" aria-selected="' + sub + '" class="' + (sub ? 'on' : '') + '" onclick="setGlMode(\'subject\')">교과별</button></span></span>' +
+    (sub ? '<button class="btn btn-green btn-sm" onclick="exportSubjListXlsx()">⬇ 교과별 명단 엑셀</button>'
+         : '<button class="btn btn-green btn-sm" onclick="exportGradeListXlsx()">⬇ 학년별 명단 엑셀</button>') + '</div>';
+  if (sub) return h + subjListHtml() + '</div>' + unmetHtml();
   if (!d.length) return h + '<div class="empty-sub" style="padding:10px 0">보충지도·추가학습 대상 학생이 없습니다.</div></div>';
   d.forEach(function(g){
     h += '<div class="gl-title">' + esc2(g.sheet) + ' <span>' + g.rows.length + '명</span></div>' +
