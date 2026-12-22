@@ -358,6 +358,7 @@ table.atbl th,table.atbl td{border:1px solid #d5dae2;padding:0;text-align:center
 #dl-menu button{display:flex;flex-direction:column;align-items:flex-start;gap:1px;border:0;background:none;text-align:left;padding:9px 12px;border-radius:8px;cursor:pointer;font:inherit;color:var(--ink,#1c2433)}
 #dl-menu button b{font-size:13.5px}#dl-menu button small{font-size:11.5px;color:var(--ink-3,#667085)}
 #dl-menu button:hover,#dl-menu button:focus-visible{background:var(--pc-soft,#efeaf9);outline:none}
+.boch-move-note{margin:4px 0 10px;padding:8px 12px;border-radius:8px;background:#eef6ff;border:1px solid #cfe2fb;color:#1d4f91;font-size:12.5px}
 .gl-title{font-weight:800;font-size:13.5px;margin:14px 0 6px;color:var(--ink,#1c2433)} .gl-title span{font-weight:600;color:var(--ink-3,#667085);font-size:12px;margin-left:4px}
 .gltbl{border-collapse:collapse;min-width:640px;font-size:13px;background:#fff} .gltbl th,.gltbl td{border:1px solid var(--line,#dde3ec);padding:5px 10px;text-align:center}
 .gltbl th{background:var(--surface-2,#f4f5f7);font-weight:700} .gltbl td.nm{font-weight:700} .gltbl td.sj{text-align:left;white-space:normal;max-width:620px}
@@ -1230,15 +1231,29 @@ function countCol(students, col, pred){
 }
 
 /* ── 출석부 학생 목록 재구성 ── */
+/* 같은 과목에 보충지도·추가학습이 함께 걸린 학생은 보충지도로 출석(학교 원칙) */
+function inBochFor(s, subj) {
+  return (STATE.boch.students || []).some(function(b){
+    return String(b.grade) === String(s.grade) && String(b.cls) === String(s.cls) && String(b.num) === String(s.num) && b.subjects && b.subjects[subj] === true;
+  });
+}
+function chooOwnSubjs(s) {   // 보충지도와 겹치지 않는 추가학습 과목
+  return Object.keys(s.subjects || {}).filter(function(k){ return s.subjects[k] === true && !inBochFor(s, k); });
+}
+function chooMovedCount(subj) {
+  return (STATE.choo.students || []).filter(function(s){
+    return subj ? (s.subjects && s.subjects[subj] === true && inBochFor(s, subj)) : (isSel(s, 'choo') && !chooOwnSubjs(s).length);
+  }).length;
+}
 function rebuildAttendStudents(app) {
   var a   = STATE[app].attend;
   var sem = STATE[app].sem;
   var subj = a.subject || '';
   var sel;
   if (subj && getSubjects(app, sem).indexOf(subj) >= 0) {
-    sel = STATE[app].students.filter(function(s){ return s.subjects[subj]; });
+    sel = STATE[app].students.filter(function(s){ return s.subjects[subj] && !(app === 'choo' && inBochFor(s, subj)); });
   } else {
-    sel = STATE[app].students.filter(function(s){ return isSel(s,app); });
+    sel = STATE[app].students.filter(function(s){ return isSel(s,app) && !(app === 'choo' && !chooOwnSubjs(s).length); });
   }
   var existMap = {};
   a.students.forEach(function(s){ if (s.key) existMap[s.key] = s; });
@@ -1413,9 +1428,12 @@ function renderAttend(app) {
       '<div class="empty-sub">파일 업로드 탭에서 선정 명단 파일을 업로드하세요.</div></div>';
     return;
   }
+  var mvN = app === 'choo' ? chooMovedCount(a.subject || '') : 0;
+  var mvNote = mvN ? '<div class="boch-move-note">ℹ️ '+(a.subject ? '<b>'+esc2(a.subject)+'</b> ' : '')+'보충지도에도 함께 선정된 <b>'+mvN+'명</b>은 보충지도 출석부에서 출석을 관리합니다(이 출석부에서 제외).</div>' : '';
   if (!a.students || a.students.length === 0) {
     var subj0 = a.subject || '';
     var msg0  = subj0 ? ('<strong>'+subj0+'</strong> 과목에 선정된 학생이 없습니다.') : '선정된 학생이 없습니다.';
+    if (mvN) { wrap.innerHTML = mvNote + '<div class="empty"><div class="empty-icon">📅</div><div class="empty-text">추가학습으로 출석할 학생이 없습니다.</div><div class="empty-sub">이 과목 대상 학생은 모두 보충지도 출석부에서 관리합니다.</div></div>'; return; }
     wrap.innerHTML = '<div class="empty"><div class="empty-icon">📅</div>' +
       '<div class="empty-text">'+msg0+'</div>' +
       '<div class="empty-sub">다른 과목을 선택하거나 파일 업로드를 확인해 주세요.</div></div>';
@@ -1501,7 +1519,7 @@ function renderAttend(app) {
     tbody += '</tr>';
   }
 
-  wrap.innerHTML =
+  wrap.innerHTML = mvNote +
     '<div style="margin-bottom:8px;font-size:12px;color:var(--muted)">'+
     '✏️ 차시별 운영방법(색 머리글)을 선택하고, <strong>참여 차시</strong> 칸에 숫자를 직접 입력하세요.</div>'+
     '<table class="atbl"><thead>'+h+'</thead><tbody>'+tbody+'</tbody></table>';
@@ -2461,7 +2479,7 @@ function doPrint(app, tab, mode) {
       '.gtong-wrap>.gtong-set:last-child .gtong-page:last-child{page-break-after:auto!important}'
     : '') +
     /* 숨김 */
-    '.btn,.toolbar,.attend-toolbar,.stats-bar,.empty-sub,.attend-wrap>div:first-child{display:none!important}' +
+    '.btn,.toolbar,.attend-toolbar,.stats-bar,.empty-sub,.attend-wrap>div:first-child,.boch-move-note,.attend-wrap>.boch-move-note+div{display:none!important}' +
     '}';
   document.head.appendChild(ps);
 
@@ -3468,14 +3486,20 @@ var ISU = {
     return h;
   },
 
+  dupNote: function(c){
+    var bs = {}; c.boch.students.forEach(function(x){ bs[x.sid] = 1; });
+    var d = c.choo.students.filter(function(x){ return bs[x.sid]; });
+    return d.length ? '<p class="boch-move-note">ℹ️ 보충지도와 추가학습에 함께 들어 있는 학생 ' + d.length + '명(' + d.map(function(x){ return esc2(x.name); }).join(', ') + ') — 학교 원칙상 보충지도로 출석합니다. ' +
+      '<button class="btn btn-teal btn-sm" data-act="dedupChoo">추가학습 명단에서 빼기</button></p>' : '';
+  },
   /* ③ 보충·추가 명단 */
   roster: function(c){
     var bl = (STATE.boch.students||[]).filter(function(s){ return s.subjects && s.subjects[c.subject] && ISU.inClasses(c, s.grade, s.cls); }).length;
-    var cl = (STATE.choo.students||[]).filter(function(s){ return s.subjects && s.subjects[c.subject] && ISU.inClasses(c, s.grade, s.cls); }).length;
+    var cl = (STATE.choo.students||[]).filter(function(s){ return s.subjects && s.subjects[c.subject] && ISU.inClasses(c, s.grade, s.cls) && !inBochFor(s, c.subject); }).length;
     var h = SRV ? '<div class="isu-card"><h3>학교 명단에서 가져오기</h3><p class="isu-hint" style="margin-top:0">보충지도·추가학습 대상 학생은 담당 선생님이 구글 시트에 올린 명단에서 가져옵니다(이 과목'+(c.classes?' · '+esc2(c.classes)+'반':'')+' 학생만).</p><div class="isu-toolbar" style="padding:8px 0 0">' +
       '<button class="btn btn-teal btn-sm" data-act="importList" data-p="boch"'+(bl?'':' disabled')+'>보충지도 명단 가져오기'+(bl?' ('+bl+'명)':'')+'</button>' +
       '<button class="btn btn-teal btn-sm" data-act="importList" data-p="choo"'+(cl?'':' disabled')+'>추가학습 명단 가져오기'+(cl?' ('+cl+'명)':'')+'</button>' +
-      '<button class="btn btn-navy2 btn-sm" data-act="syncLists">🔄 명단 새로고침</button></div>' +
+      '<button class="btn btn-navy2 btn-sm" data-act="syncLists">🔄 명단 새로고침</button></div>' + ISU.dupNote(c) +
       ((bl || cl) ? '' : '<p class="isu-hint">아직 이 과목의 보충·추가 대상이 시트에 없습니다. 학기 말에 담당 선생님이 명단을 올리면 여기에 숫자가 나타납니다.</p>') + '</div>'
       : '<div class="isu-card"><h3>나이스 파일로 나누기</h3>' +
       '<p class="isu-hint" style="margin-top:0">나이스에서 내려받은 ‘최소 성취수준 보장지도 대상자’ 엑셀을 올리면 자동으로 나눕니다. 반별로 받은 파일을 여러 개 한꺼번에 올려도 됩니다.<br>' +
@@ -3723,6 +3747,16 @@ var ISU = {
     else if (a === 'addStu') return ISU.addStudent(c, el.dataset.t);
     else if (a === 'importPrev') return ISU.importFromList(c, 'prev', 'prev');
     else if (a === 'importList') return ISU.importFromList(c, p, p);
+    else if (a === 'dedupChoo') {
+      var bs = {}, kept = [], n0 = c.choo.students.length;
+      c.boch.students.forEach(function(x){ bs[x.sid] = 1; });
+      c.choo.students = c.choo.students.filter(function(x){
+        if (!bs[x.sid]) return true;
+        if ((x.dates || []).some(function(d){ return String(d || '').trim(); })) { kept.push(x.name); return true; }
+        return false;
+      });
+      ISU.toast((n0 - c.choo.students.length) + '명을 추가학습 명단에서 뺐습니다(보충지도로 출석).' + (kept.length ? ' 추가학습 출석이 입력된 ' + kept.join(', ') + ' 학생은 남겨 두었습니다 — 확인 후 지워 주세요.' : ''));
+    }
     else return;
     c.updatedAt = new Date().toISOString();
     DB.save(); ISU.render();
@@ -3746,16 +3780,30 @@ var ISU = {
   },
   importFromList: function(c, app, target){
     var src = (STATE[app].students||[]).filter(function(s){ return s.subjects && s.subjects[c.subject] && ISU.inClasses(c, s.grade, s.cls); });
-    var added = 0;
+    var added = 0, skipped = 0, moved = 0, kept = [];
     src.forEach(function(s){
       var sid = makeStudentId(s.grade, s.cls, s.num);
+      // 보충·추가가 함께 걸린 학생은 보충지도로 출석
+      if (target === 'choo' && (inBochFor(s, c.subject) || c.boch.students.some(function(x){ return x.sid === sid; }))) { skipped++; return; }
+      if (target === 'boch') {
+        var ci = -1; c.choo.students.forEach(function(x, i){ if (x.sid === sid) ci = i; });
+        if (ci >= 0) {
+          var cs = c.choo.students[ci];
+          if ((cs.dates || []).some(function(d){ return String(d || '').trim(); })) kept.push(cs.name);
+          else { c.choo.students.splice(ci, 1); moved++; }
+        }
+      }
       if (c[target].students.some(function(x){ return x.sid === sid; })) return;
       var type = '일반학생';
       if (target !== 'prev') { var pv = c.prev.students.filter(function(x){ return x.sid === sid; })[0]; if (pv) type = pv.type; }
       c[target].students.push(ISU.makeStudent(c, target, sid, s.name, type)); added++;
     });
     ISU.sortList(c[target].students); ISU.resize(c); DB.save(); ISU.render();
-    ISU.toast(added ? added+'명을 '+ISU_PROGS[target]+' 명단에 넣었습니다.' : '새로 넣을 학생이 없습니다(이미 모두 들어 있음).');
+    var msg = added ? added+'명을 '+ISU_PROGS[target]+' 명단에 넣었습니다.' : '새로 넣을 학생이 없습니다(이미 모두 들어 있음).';
+    if (skipped) msg += ' 보충지도에도 선정된 '+skipped+'명은 보충지도로 출석하므로 넣지 않았습니다.';
+    if (moved) msg += ' 추가학습 명단에 있던 '+moved+'명은 보충지도로 옮겼습니다.';
+    if (kept.length) msg += ' 추가학습 출석이 이미 입력된 '+kept.join(', ')+' 학생은 추가학습 명단에 남겨 두었습니다 — 확인 후 지워 주세요.';
+    ISU.toast(msg);
   },
 
   /* ── 나이스 파일 ── */
